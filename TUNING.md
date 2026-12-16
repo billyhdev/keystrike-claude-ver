@@ -53,3 +53,15 @@ About 66 rallies and 35 minutes per match, 3.2 attacks per rally. Points: kills 
 | Word safe frame | `director.ts` `fit` | |x| < 0.82, -0.78 < y < 0.62 in NDC, words at least 0.2 x 0.12 apart |
 | Bloom | `scene.ts` | 0.3 base, up to 0.85 looking up, threshold 0.92 |
 | Replay length | `main.ts` `REPLAY_MS` | 1000 |
+
+## Look and camera (from reference clips)
+
+| Knob | Where | Value |
+|---|---|---|
+| Camera sideline | `director.ts` `SIDELINE` | +x, every shot stays on one side |
+| Set signature shot | `director.ts` `sweep` | floor-level start, 22° tilt, rises over 1.1 s |
+| Block/read signature shot | `director.ts` `lowBlock` | 5.4 m behind blockers, 2.6 m off-centre, 1.35 m high |
+| Kits | `scene.ts` `KIT` | you white with navy shorts, bot red with black shorts |
+| Floor / court colour | `scene.ts` | `0xb0621f` / `0xe0952f`, clearcoat |
+| Ceiling lamps | `scene.ts` | 6 rows × 26, radius 0.08, brightness ×3.2 |
+| Crowd | `scene.ts` `addCrowd` | 700, seven dim mixed tones |

@@ -24,7 +24,9 @@ export interface Pose {
 
 type Path = (s: Subject, t: number) => Pose;
 
-const side = (f: THREE.Vector3) => new THREE.Vector3(-f.z, 0, f.x); // right-hand perpendicular
+// Every shot lives on one sideline (+x), like a broadcast rig, so the camera never flips sides.
+const SIDELINE = new THREE.Vector3(1, 0, 0);
+const side = (_f: THREE.Vector3) => SIDELINE.clone();
 const P = (pos: THREE.Vector3, look: THREE.Vector3, rollDeg: number, fov: number): Pose => ({ pos, look, roll: rollDeg * DEG, fov });
 const ease = (t: number, dur: number) => {
   const k = Math.min(1, t / dur);
@@ -36,7 +38,7 @@ const ease = (t: number, dur: number) => {
 /** Wide tilted side view of the subject and where the ball is going. */
 const wide: Path = ({ S, N }, t) => {
   const mid = S.clone().lerp(N, 0.5);
-  const across = new THREE.Vector3(Math.sign(mid.x || 1) * 1, 0, 0);
+  const across = SIDELINE.clone();
   return P(mid.clone().add(across.multiplyScalar(10 + t * 0.4)).setY(3.2), mid.clone().setY(1.4), 14, 42);
 };
 
@@ -91,9 +93,23 @@ const ballPov: Path = ({ S, N }) => {
 const hitterPov: Path = ({ S, f, N }) => P(S.clone().addScaledVector(f, -0.6).setY(3.4), N.clone().setY(0.6), 8, 64);
 
 /** Defender's view: over the blockers' shoulders, looking up at the hitter. */
-const overBlock: Path = ({ S, N }) => {
-  const dir = N.clone().sub(S).setY(0).normalize(); // from hitter toward my court
+const overBlock: Path = ({ S }) => {
+  const dir = new THREE.Vector3(0, 0, -Math.sign(S.z || 1)); // from hitter toward my court (never NaN)
   return P(S.clone().addScaledVector(dir, 4.6).add(new THREE.Vector3(S.x > 0 ? -0.8 : 0.8, 0, 0)).setY(2.7), S.clone().setY(S.y + 1.3), -10, 60);
+};
+
+/** Long set: low on the floor with a hard tilt, sweeping up under the setter's arms toward the hitter. */
+const sweep: Path = ({ S, f, N }, t) => {
+  const k = ease(t, 1.1);
+  const start = S.clone().addScaledVector(f, -2.4).addScaledVector(SIDELINE, 1.8).setY(0.35);
+  const end = S.clone().addScaledVector(f, -0.7).addScaledVector(SIDELINE, 0.9).setY(1.5);
+  return P(start.lerp(end, k), S.clone().setY(2.4).lerp(N, 0.3 * k), 22, 70);
+};
+
+/** From low behind your blockers, looking up at the hitter. */
+const lowBlock: Path = ({ S }) => {
+  const dir = new THREE.Vector3(0, 0, -Math.sign(S.z || 1)); // across the net, toward the defending court
+  return P(S.clone().addScaledVector(dir, 5.4).addScaledVector(SIDELINE, 2.6).setY(1.35), S.clone().setY(S.y + 1.5), -12, 60);
 };
 
 /** Calm, level, between rallies. */
@@ -105,16 +121,16 @@ export const tactical: Pose = P(new THREE.Vector3(0, 15, 14), new THREE.Vector3(
 export const SHOTS: Record<string, Record<string, Path>> = {
   calm: { calm },
   serve: { overShoulder, wide, lowFront, track },
-  receive: { track, ballPov, wide, lowFront },
-  set: { wide, orbit, lowFront, underNet },
-  approach: { crane, track, underNet, wide },
-  spikeAttack: { hitterPov, overShoulder, underNet, wide },
-  spikeDefend: { overBlock, underNet, lowFront, wide },
+  receive: { wide, track, ballPov, lowFront },
+  set: { sweep, wide, orbit, underNet },
+  approach: { wide, crane, track, underNet },
+  spikeAttack: { wide, hitterPov, underNet, lowFront },
+  spikeDefend: { lowBlock, overBlock, underNet, wide },
   // While you read their setter and hitter: shots from your own side of the net.
-  readSet: { overBlock, underNet, wide },
-  readApproach: { overBlock, wide, underNet },
+  readSet: { lowBlock, overBlock, underNet, wide },
+  readApproach: { lowBlock, overBlock, wide, underNet },
   serveMine: { overShoulder, wide, track },
-  dig: { overShoulder, track, wide, lowFront },
+  dig: { wide, track, overShoulder, lowFront },
   replay: { track, underNet, lowFront, wide },
 };
 

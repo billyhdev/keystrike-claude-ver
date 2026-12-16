@@ -9,7 +9,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { Lane, Side } from '@keystrike/shared';
 import { toon, outline, ballTextures } from './toon';
 
-export const KIT = [0xff6a10, 0x10c4d0]; // side 0 (you), side 1 (bot): solid, saturated
+// Reference: anime gym match, white-and-navy home kit against red-and-black visitors.
+export const KIT = [0xf4f5fa, 0xd02a2e]; // side 0 (you), side 1 (bot)
 export const CHAR_FPS = 12; // characters animate on twos; the camera runs at full rate
 
 /** World x of a lane in the given side's own frame (its left as it faces the net). */
@@ -87,8 +88,8 @@ export class GreyScene {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.scene.background = new THREE.Color(0x0c1a14);
-    this.scene.fog = new THREE.Fog(0x0c1a14, 32, 75);
+    this.scene.background = new THREE.Color(0x070b16);
+    this.scene.fog = new THREE.Fog(0x0a1220, 34, 78);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.35;
@@ -102,13 +103,13 @@ export class GreyScene {
     // Glossy warm-wood floor: clearcoat for the sheen, bloom picks up the highlights.
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(44, 56),
-      new THREE.MeshPhysicalMaterial({ color: 0x9a5a28, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08 }),
+      new THREE.MeshPhysicalMaterial({ color: 0xb0621f, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.08 }),
     );
     floor.rotation.x = -Math.PI / 2;
     this.scene.add(floor);
     const court = new THREE.Mesh(
       new THREE.PlaneGeometry(9, 18),
-      new THREE.MeshPhysicalMaterial({ color: 0xc98a4c, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }),
+      new THREE.MeshPhysicalMaterial({ color: 0xe0952f, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.05 }),
     );
     court.rotation.x = -Math.PI / 2;
     court.position.y = 0.004;
@@ -131,7 +132,7 @@ export class GreyScene {
     tape.position.set(0, 2.43, 0);
     this.scene.add(tape);
     for (const x of [-5.1, 5.1]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 12), toon(0xd8d8d8));
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 12), toon(0x2458d0)); // padded blue posts
       post.position.set(x, 1.3, 0);
       this.scene.add(post);
       outline(post, 0.02);
@@ -142,21 +143,42 @@ export class GreyScene {
       this.scene.add(ant);
     }
 
-    // Dark green walls, flat silhouette crowd, cool lights that flare.
-    const wallMat = new THREE.MeshBasicMaterial({ color: 0x0f2a1e });
+    // Gym from the art reference: deep green padded wall band, dark stands, navy ceiling
+    // strung with long rows of small blue-white lamps that bloom into points.
+    const wallMat = new THREE.MeshBasicMaterial({ color: 0x0b1a1c });
+    const padMat = new THREE.MeshBasicMaterial({ color: 0x1f5a3c });
+    const trimMat = new THREE.MeshBasicMaterial({ color: 0x0d2a1c });
     for (const [w, h, x, z, ry] of [[44, 14, 0, -24, 0], [44, 14, 0, 24, Math.PI], [56, 14, -20, 0, Math.PI / 2], [56, 14, 20, 0, -Math.PI / 2]] as const) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
       m.position.set(x, h / 2, z);
       m.rotation.y = ry;
       this.scene.add(m);
     }
-    this.addCrowd();
-    const lightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xdff0ff).multiplyScalar(6) });
-    for (let i = -2; i <= 2; i++) for (const x of [-7, 7]) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.25, 0.8), lightMat);
-      l.position.set(x, 13, i * 7);
-      this.scene.add(l);
+    // Low padded barrier around the floor, in front of the stands.
+    for (const [w, x, z, ry] of [[36, 0, -15.5, 0], [36, 0, 15.5, Math.PI], [31, -13.5, 0, Math.PI / 2], [31, 13.5, 0, -Math.PI / 2]] as const) {
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.6), padMat);
+      pad.position.set(x, 0.8, z);
+      pad.rotation.y = ry;
+      this.scene.add(pad);
+      const trim = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.12), trimMat);
+      trim.position.set(x, 1.55, z).addScaledVector(new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)), 0.01);
+      trim.rotation.y = ry;
+      this.scene.add(trim);
     }
+    this.addCrowd();
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(44, 56), new THREE.MeshBasicMaterial({ color: 0x0a1428 }));
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.y = 14;
+    this.scene.add(ceiling);
+    const lightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xd8ecff).multiplyScalar(3.2) });
+    const lampGeo = new THREE.SphereGeometry(0.08, 8, 6);
+    const rows = [-10.5, -7, -3.5, 3.5, 7, 10.5];
+    const per = 26;
+    const lamps = new THREE.InstancedMesh(lampGeo, lightMat, rows.length * per);
+    const lm = new THREE.Matrix4();
+    let li = 0;
+    for (const x of rows) for (let k = 0; k < per; k++) lamps.setMatrixAt(li++, lm.makeTranslation(x, 13.6, -22 + (k * 44) / (per - 1)));
+    this.scene.add(lamps);
 
     const make = (side: Side) => {
       const out = {} as Record<Role, Mannequin>;
@@ -190,7 +212,9 @@ export class GreyScene {
 
   private addCrowd() {
     const geo = new THREE.CapsuleGeometry(0.28, 0.5, 2, 6);
-    const mat = new THREE.MeshBasicMaterial({ color: 0x07140e });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    // Dim, mixed-colour crowd: readable as people, far darker than the court.
+    const tones = [0x2a3550, 0x4a2a2e, 0x2e4a3a, 0x50462e, 0x3a2e50, 0x303438, 0x5a3a2a];
     const n = 700;
     const crowd = new THREE.InstancedMesh(geo, mat, n);
     const m = new THREE.Matrix4();
@@ -200,11 +224,12 @@ export class GreyScene {
       const side = i % 4;
       const row = Math.floor(rnd() * 6);
       const along = (rnd() - 0.5) * (side < 2 ? 34 : 46);
-      const d = 14 + row * 1.1;
+      const d = 14.2 + row * 1.1;
       const y = 0.9 + row * 0.75;
       const [x, z] = side === 0 ? [along, -d - 4] : side === 1 ? [along, d + 4] : side === 2 ? [-d, along] : [d, along];
       m.makeScale(1, 0.8 + rnd() * 0.5, 1).setPosition(x, y, z);
       crowd.setMatrixAt(i, m);
+      crowd.setColorAt(i, new THREE.Color(tones[Math.floor(rnd() * tones.length)]));
     }
     this.scene.add(crowd);
   }
@@ -213,7 +238,7 @@ export class GreyScene {
     const g = new THREE.Group();
     const kit = toon(KIT[side]);
     const skin = toon(0xf1d9c4);
-    const shorts = toon(side === 0 ? 0x1b1b2e : 0x101820);
+    const shorts = toon(side === 0 ? 0x1c2a5e : 0x141416);
     const body = new THREE.Group();
     g.add(body);
     const add = (mesh: THREE.Mesh, parent: THREE.Object3D, ink = 0.03) => {
