@@ -66,7 +66,7 @@ export const CONFIG = {
     laneLen: 2,
     stackLen: 3,
     // Pressure from the pass: a clean pass delays the defender's lane words...
-    laneDelayByPass: { S: 450, A: 300, B: 0, C: 0, MISS: 0 } as Record<Grade, number>,
+    laneDelayByPass: { S: 0, A: 0, B: 0, C: 0, MISS: 0 } as Record<Grade, number>,
     // ...and a poor pass gives the defender more stack time.
     flightBonusByPass: { S: 0, A: 0, B: 300, C: 600, MISS: 0 } as Record<Grade, number>,
   },

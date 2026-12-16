@@ -29,7 +29,7 @@ describe('pressure', () => {
     expect(stackLen(1)).toBe(CONFIG.block.stackLen + 1);
   });
   it('a clean pass delays lane words, a poor pass gives more stack time', () => {
-    expect(laneDials('S', 0).delayMs).toBeGreaterThan(laneDials('B', 0).delayMs);
+    expect(laneDials('S', 0).delayMs).toBe(0); // block words open the moment their setter has the ball
     expect(flightMs('high', 'C')).toBeGreaterThan(flightMs('high', 'A'));
     expect(flightMs('quick', 'A')).toBeLessThan(flightMs('fast', 'A'));
     expect(flightMs('fast', 'A')).toBeLessThan(flightMs('high', 'A'));

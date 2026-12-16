@@ -132,6 +132,12 @@ const lowBlock: Path = ({ S }) => {
   return P(S.clone().addScaledVector(dir, 5.4).addScaledVector(SIDELINE, 2.6).setY(1.35), S.clone().setY(S.y + 1.5), -12, 60);
 };
 
+/** Their serve: from behind your own baseline, looking across at the server. Never crosses the net. */
+const oppServe: Path = ({ S, N }) => {
+  const zs = Math.sign(N.z || 1); // your court
+  return P(new THREE.Vector3(1.6, 3.6, zs * 12.5), new THREE.Vector3(S.x * 0.4, 1.8, S.z * 0.4), 0, 50);
+};
+
 /** Calm, level, between rallies. */
 const calm: Path = () => P(new THREE.Vector3(0, 8.5, 15.5), new THREE.Vector3(0, 0, -2), 0, 50);
 
@@ -140,7 +146,8 @@ export const tactical: Pose = P(new THREE.Vector3(0, 15, 14), new THREE.Vector3(
 
 export const SHOTS: Record<string, Record<string, Path>> = {
   calm: { calm },
-  serve: { overShoulder, wide, lowFront, track },
+  // Their serve: the camera stays on your side of the net.
+  serve: { oppServe, wide },
   receive: { wide, track, ballPov, lowFront },
   set: { setView },
   approach: { wide, sweep, crane, track, underNet },

@@ -589,7 +589,7 @@ function caption(e: RallyEngine): string {
     case 'prerally': return e.server === ME ? 'YOUR SERVE · get ready' : 'BOT SERVES · get ready to receive';
     case 'serve': return e.server === ME ? CAPTION.serve : 'Bot is serving…';
     case 'receive': return 'Bot is passing…';
-    case 'attack': return e.offense === ME ? 'Waiting…' : 'Their setter has the ball · block words coming';
+    case 'attack': return e.offense === ME ? 'Waiting…' : 'Their setter has the ball · type a lane word to start your block';
     case 'flight': return e.offense === ME ? 'Set in the air · their blockers are moving' : 'Set in the air · the wall is locked when they jump';
     case 'spike': case 'overdrive': return e.offense === ME ? '' : 'Their hitter is in the air…';
     case 'contact': return '';
