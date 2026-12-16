@@ -59,6 +59,15 @@ scripts/sim.ts    bot-vs-bot balance runs
 
 Shared-skeleton GLB characters and ASSETS.md come with milestone 5.
 
+## Milestone 3: reads
+
+- **Tells, not words** (`shared/src/rally.ts` `tellsOf`, `view().tells`): each side sees only the other side's bodies. Server toss height (jump or float). Setter pulled off the net on a C pass. Setter lean: squared left for front sets, arched back for a back set, deep bend with high hands for a high ball, a hop with quick hands for a quick, one hand dropping for a dump. A setter on pace for S or A stays neutral until the last letter; a slow or sloppy one shows it on the first key. Hitter approach angle shows the target side and a slow arm shows a short ball; only S pace keeps the shoulders square. A test checks that the defender's view never carries the setter's words.
+- **Feint**: a two-letter word beside the sets. Typing it shows a false lean, is not graded, and cuts the hitter's spike window by 20%. It must come early; if it runs out it is simply dropped.
+- **Block**: commit, stack and bail as before. Lane words now open the moment their setter has the ball. The camera holds one fixed view behind your blockers, looking through see-through lane frames at their setter.
+- **Tendency chart**: between rallies, each side's set choices this set.
+- **Bot reads**: it guesses lanes from your habits this set, reads your setter's lean (and falls for feints), bails and moves when your lean changes, feints sometimes, and steers its sets away from your committed block.
+- **Read aids**: small tags name what each body shows. **Tab** hides them along with the word labels.
+
 ## Not yet
 
-Tells and feints (3); server, rooms and latency compensation (4); characters and specials (5).
+Server, rooms and latency compensation (4); characters and specials (5).

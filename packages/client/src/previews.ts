@@ -95,16 +95,19 @@ export class Previews {
       g.add(disc);
     }
     if (it.column) {
-      const m = this.mat(it.color, 0.6);
+      // A see-through frame: you must be able to read their setter through it.
+      const m = this.mat(it.color, 0.16);
       mats.push(m);
       const col = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 0.06), m);
       col.position.copy(it.column);
       g.add(col);
       const edge = this.mat(it.color, 1.2);
       mats.push(edge);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 0.1), edge);
-      top.position.copy(it.column).add(new THREE.Vector3(0, 0.8, 0));
-      g.add(top);
+      for (const [w, h, x, y] of [[2.2, 0.08, 0, 0.8], [0.06, 1.6, -1.07, 0], [0.06, 1.6, 1.07, 0]] as const) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), edge);
+        bar.position.copy(it.column).add(new THREE.Vector3(x, y, 0));
+        g.add(bar);
+      }
     }
     if (it.cross) {
       const m = this.mat(0xff3b3b, 1.4);

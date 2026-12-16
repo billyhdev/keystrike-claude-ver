@@ -123,8 +123,19 @@ const setView: Path = ({ S, grade }) => {
   const v = SET_VIEW[grade ?? 'B'] ?? SET_VIEW.B;
   return P(new THREE.Vector3(v.side, v.y, zs * v.back), new THREE.Vector3(0, 2.3, zs * 1.2), 0, v.fov);
 };
+/**
+ * Your block: one fixed view from just behind your own front row, at head height, looking through
+ * the net at their setter. Your blockers stay in the foreground; the setter's body is framed for reads.
+ */
+export const BLOCK_VIEW = { back: 6.2, side: 1.2, y: 2.15, lookY: 1.5, fov: 56 };
+const blockView: Path = ({ S }) => {
+  const mine = -Math.sign(S.z || 1); // S is their setter, so my court is the other half
+  const v = BLOCK_VIEW;
+  return P(new THREE.Vector3(S.x * 0.35 + v.side, v.y, mine * v.back), new THREE.Vector3(S.x, v.lookY, S.z), 0, v.fov);
+};
+
 /** Shots the word-fitting may pull back but never re-aim, so the angle stays put. */
-const LOCKED = new Set<Path>([setView]);
+const LOCKED = new Set<Path>([setView, blockView]);
 
 /** From low behind your blockers, looking up at the hitter. */
 const lowBlock: Path = ({ S }) => {
@@ -154,8 +165,8 @@ export const SHOTS: Record<string, Record<string, Path>> = {
   spikeAttack: { wide, hitterPov, underNet, lowFront },
   spikeDefend: { lowBlock, overBlock, underNet, wide },
   // While you read their setter and hitter: shots from your own side of the net.
-  readSet: { lowBlock, overBlock, underNet, wide },
-  readApproach: { lowBlock, overBlock, wide, underNet },
+  readSet: { blockView },
+  readApproach: { blockView },
   serveMine: { overShoulder, wide, track },
   dig: { wide, track, overShoulder, lowFront },
   replay: { track, underNet, lowFront, wide },

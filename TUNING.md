@@ -66,3 +66,18 @@ About 66 rallies and 35 minutes per match, 3.2 attacks per rally. Points: kills 
 | Ceiling lamps | `scene.ts` | 6 rows × 26, radius 0.08, brightness ×3.2 |
 | Crowd | `scene.ts` `addCrowd` | 700, seven dim mixed tones |
 | Your set view | `director.ts` `SET_VIEW` | fixed per pass grade (S/A close, B mid, C wide), hard cut, never re-aimed |
+
+## Reads (milestone 3)
+
+| Knob | Where | Value |
+|---|---|---|
+| Setter hides the lean if on pace for | `CONFIG.tells.setCleanFraction` | 75% of window, ≤1 typo |
+| Hitter stays square if on pace for | `CONFIG.tells.spikeCleanFraction` | 50% of window, no typos |
+| Hidden tell shows with letters left | `CONFIG.tells.revealLettersLeft` | 1 |
+| Feint length / must start inside / spike window cost | `CONFIG.feint` | 2 letters / 60% of shortest set window / 20% |
+| Lane word delay after a pass | `CONFIG.block.laneDelayByPass` | 0 for every grade (your feedback) |
+| Stuff cover reaction | `CONFIG.cover.windowMs` | 220 ms |
+| Bot feint chance / tell-read chance | `CONFIG.bot.*.feint`, `.tellRead` | easy .05/.35, normal .15/.6, hard .25/.85 |
+| Block camera | `director.ts` `BLOCK_VIEW` | 6.2 m back, 1.2 m off-centre, 2.15 m high, looking at their setter |
+
+Bot-vs-bot (normal vs normal, 5 matches): about 32 min a match, 58 rallies. Points: stuff 46%, tooled 33%, kill 18%. Stuffs dominating is the first thing I'd tune: raise `cover.windowMs` or lower level-3 stuff in `blockOdds`.

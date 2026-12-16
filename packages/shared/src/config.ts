@@ -88,6 +88,18 @@ export const CONFIG = {
   },
 
   flash: { windowMs: 450 }, // contact flash: graded by grading.reactionMs
+  // Reads (milestone 3). A setter or hitter on pace for a clean grade hides their tell until the
+  // last letter or so; a slow or sloppy one shows it as soon as they lock a word.
+  tells: {
+    setCleanFraction: 0.75, // projected finish under this share of the window (and <= 1 typo) hides the lean
+    spikeCleanFraction: 0.5, // hitters only stay square on S pace
+    revealLettersLeft: 1, // a hidden tell shows when this many letters remain (about the last 150 ms)
+  },
+  feint: {
+    len: 2, // the fake is a two-letter word offered beside the sets
+    windowFraction: 0.6, // ...and must be typed early, inside this share of the shortest set window
+    spikeWindowCost: 0.2, // using it cuts the hitter's spike window by this share
+  },
   cover: { windowMs: 220 }, // cover letter after a stuff block: a tighter reaction
 
   dig: {
@@ -132,9 +144,9 @@ export const CONFIG = {
   } as Record<'L' | 'M' | 'R', string[]>,
 
   bot: {
-    easy: { cps: 3.2, typoRate: 0.08, reactionMs: 330, earlyCommit: 0.25, readSkill: 0.3, overdrive: 0.1 },
-    normal: { cps: 4.6, typoRate: 0.05, reactionMs: 250, earlyCommit: 0.35, readSkill: 0.55, overdrive: 0.35 },
-    hard: { cps: 6.5, typoRate: 0.02, reactionMs: 190, earlyCommit: 0.45, readSkill: 0.8, overdrive: 0.6 },
+    easy: { cps: 3.2, typoRate: 0.08, reactionMs: 330, earlyCommit: 0.25, readSkill: 0.3, overdrive: 0.1, feint: 0.05, tellRead: 0.35 },
+    normal: { cps: 4.6, typoRate: 0.05, reactionMs: 250, earlyCommit: 0.35, readSkill: 0.55, overdrive: 0.35, feint: 0.15, tellRead: 0.6 },
+    hard: { cps: 6.5, typoRate: 0.02, reactionMs: 190, earlyCommit: 0.45, readSkill: 0.8, overdrive: 0.6, feint: 0.25, tellRead: 0.85 },
   },
 };
 

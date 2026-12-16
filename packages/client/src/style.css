@@ -106,3 +106,13 @@ body.no-labels .word .tag { display: none; }
 .word .letters { border-color: var(--opt, rgba(255, 255, 255, 0.25)); box-shadow: inset 0 -3px 0 var(--opt, transparent); }
 .word.locked .letters { border-color: var(--opt, #ffb43a); box-shadow: 0 0 16px var(--opt, #ffb43a), inset 0 -3px 0 var(--opt, transparent); }
 .word .tag { color: var(--opt, #cfe); }
+
+/* Milestone 3: read aids and the tendency chart */
+.tell { position: absolute; transform: translate(-50%, -100%); font: 700 12px/1 ui-sans-serif, system-ui; color: #ffd9a8; background: rgba(20, 10, 0, 0.7); border: 1px solid rgba(255, 180, 90, 0.5); padding: 4px 8px; border-radius: 4px; white-space: nowrap; pointer-events: none; }
+.tend { position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); display: grid; grid-template-columns: 1fr 1fr; gap: 6px 26px; background: rgba(0, 0, 0, 0.62); padding: 10px 16px 12px; border-radius: 8px; font: 600 12px/1.2 ui-sans-serif, system-ui; }
+.tend .ttitle { grid-column: 1 / -1; font-weight: 800; letter-spacing: 0.12em; font-size: 11px; opacity: 0.8; }
+.tend h4 { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.1em; }
+.tcol:first-of-type h4 { color: #c9d4ff; }
+.tend .trow { display: grid; grid-template-columns: 46px 110px 18px; align-items: center; gap: 6px; height: 16px; }
+.tend .trow i { display: block; height: 8px; background: linear-gradient(90deg, #ff6a3d, #ffd23a); border-radius: 4px; min-width: 2px; }
+.tend .trow b { text-align: right; opacity: 0.85; }

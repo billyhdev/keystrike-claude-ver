@@ -51,6 +51,7 @@ export type EngineEvent =
   | { t: 'commit'; at: number; side: Side; lane: Lane }
   | { t: 'stack'; at: number; side: Side; level: number }
   | { t: 'read'; at: number; side: Side }
+  | { t: 'feint'; at: number; side: Side; lean: SetType }
   | { t: 'takeoff'; at: number; side: Side; lane: Lane; blockLane: Lane | null; blockLevel: number }
   | { t: 'overdriveOffer'; at: number; side: Side }
   | { t: 'spike'; at: number; side: Side; zone: string; grade: Grade; overdrive: boolean; tip: boolean }
@@ -108,7 +109,28 @@ export interface SideView {
   /** Defender only: stuff chance if the hitter comes to the committed lane. */
   stuffChance: number | null;
   overdriveOffer: { until: number } | null;
+  /** What this side can see of the other side's bodies. Never words or keys. */
+  tells: Tells;
 }
+
+/**
+ * Body tells, derived from what the other player is typing but carrying none of it: only the
+ * animation a watcher would see. This is all a remote client will ever receive about the opponent.
+ */
+export interface Tells {
+  /** Server's toss height: high toss = jump serve. Cannot be hidden. */
+  toss: ServeType | null;
+  /** Setter pulled off the net by a C pass: a high outside ball is likely. Cannot be hidden. */
+  setterOffNet: boolean;
+  /** Which set the setter's body shows (may be a feint). Null while neutral. */
+  lean: SetType | null;
+  /** Hitter's approach angle: the lane of the zone they are aiming at. */
+  approach: Lane | null;
+  /** Hitter's arm swing slows: aiming short (a front-row zone). */
+  tipArm: boolean;
+}
+
+const NO_TELLS: Tells = { toss: null, setterOffNet: false, lean: null, approach: null, tipArm: false };
 
 export interface EngineOptions {
   seed: number;
@@ -153,6 +175,7 @@ export class RallyEngine {
   private events: EngineEvent[] = [];
   private attack: { zone: string; grade: Grade; overdrive: boolean; aimHands: boolean; tip: boolean; lane: Lane } | null = null;
   private overdriveOffer: { until: number; spike: { zone: string; grade: Grade; aimHands: boolean } } | null = null;
+  private feint: { lean: SetType; at: number } | null = null;
 
   constructor(opts: EngineOptions) {
     this.cfg = opts.config ?? CONFIG;
@@ -260,7 +283,34 @@ export class RallyEngine {
       recovering: t < ty.recoverUntil,
       stuffChance,
       overdriveOffer: this.overdriveOffer && this.offense === side ? { until: this.overdriveOffer.until } : null,
+      tells: this.tellsOf(other(side), t),
     };
+  }
+
+  /** The tells a watcher sees on side `s` right now. */
+  tellsOf(s: Side, t = this.now): Tells {
+    const out: Tells = { ...NO_TELLS };
+    const task = this.tasks[s];
+    const ty = this.typing[s];
+    const locked = task && ty.locked !== null ? task.prompts.find((p) => p.id === ty.locked) ?? null : null;
+    const shows = (p: Prompt, cleanFraction: number, maxTypos: number) => {
+      // On pace for a clean grade: neutral body until the last letter(s). Otherwise the tell is out at once.
+      const projected = ((t - p.startAt) / Math.max(1, ty.cursor)) * p.word.length;
+      const clean = ty.typos <= maxTypos && projected <= p.windowMs * cleanFraction;
+      return !clean || p.word.length - ty.cursor <= this.cfg.tells.revealLettersLeft;
+    };
+    if (this.phase === 'serve' && this.server === s && locked?.kind === 'serve') out.toss = locked.target.split(':')[1] as ServeType;
+    if (this.offense === s && this.phase === 'attack') {
+      out.setterOffNet = this.pass === 'C';
+      if (this.feint) out.lean = this.feint.lean;
+      if (locked && locked.target.startsWith('set:') && shows(locked, this.cfg.tells.setCleanFraction, 1)) out.lean = locked.target.split(':')[1] as SetType;
+    }
+    if (this.offense === s && this.phase === 'spike' && locked?.target.startsWith('zone:') && shows(locked, this.cfg.tells.spikeCleanFraction, 0)) {
+      const zone = locked.target.split(':')[1];
+      out.approach = zone === 'hands' ? this.set?.lane ?? null : (zone[0] as Lane);
+      out.tipArm = zone.endsWith('1');
+    }
+    return out;
   }
 
   /** Current task kind for a side (for HUD and bots). */
@@ -305,6 +355,13 @@ export class RallyEngine {
       if (this.tasks[task.side] !== task || !task.prompts.includes(p)) return;
       const ty = this.typing[task.side];
       const lockedHere = ty.locked === p.id;
+      if (p.target === 'feint') {
+        // A fake that runs out is simply dropped: the real sets are still live.
+        if (lockedHere) Object.assign(ty, { locked: null, cursor: 0, typos: 0 });
+        task.prompts = task.prompts.filter((q) => q !== p);
+        this.emit({ t: 'prompts', at: t, side: task.side, kind: task.kind });
+        return;
+      }
       const anyAlive = task.prompts.some((q) => !this.expired(q, t));
       if (lockedHere || (ty.locked === null && !anyAlive)) this.miss(task, t);
     });
@@ -315,6 +372,7 @@ export class RallyEngine {
     const elapsed = t - p.startAt;
     const grade = p.untimed ? 'B' : p.reaction ? gradeReaction(elapsed, this.cfg) : gradeWord(elapsed, p.windowMs, ty.typos, this.cfg);
     if (this.tasks[task.side] === task) this.setTask(null, task.side);
+    if (p.target === 'feint') return task.onDone(p, 'B', t); // not a touch: no grade, no flow
     if (grade === 'MISS') return this.miss(task, t);
     if (grade === 'S' && !p.untimed) this.addFlow(task.side, this.cfg.flow.perS);
     if (!p.untimed) this.emit({ t: 'grade', at: t, side: task.side, kind: p.kind, grade, target: p.target });
@@ -438,19 +496,37 @@ export class RallyEngine {
     this.set = null;
     this.attack = null;
     this.overdriveOffer = null;
+    this.feint = null;
     this.block = { lane: null, level: 0, committedAt: null, bailedAt: null };
     const def = other(off);
 
     // Setter: one word per available set, placed over its hitter.
     const opts = setOptions(pass, this.stamina, this.tier, (lo, hi) => randInt(this.rng, lo, hi), this.cfg);
-    const makeSets = (start: number, only?: SetOption[]) => {
+    const makeSets = (start: number, only?: SetOption[], withFeint = false) => {
       const list = only ?? opts;
-      const words = this.drawWords(list.map((o) => ({ len: o.len, rare: o.rare })));
-      return list.map((o, i) => this.prompt(off, 'set', words[i], `set:${o.type}`, start, { windowMs: o.windowMs }));
+      const specs = list.map((o) => ({ len: o.len, rare: o.rare as boolean | undefined }));
+      if (withFeint) specs.push({ len: this.cfg.feint.len, rare: undefined });
+      const words = this.drawWords(specs);
+      const prompts = list.map((o, i) => this.prompt(off, 'set', words[i], `set:${o.type}`, start, { windowMs: o.windowMs }));
+      if (withFeint && list.length > 1) {
+        const shortest = Math.min(...list.map((o) => o.windowMs));
+        prompts.push(this.prompt(off, 'set', words[list.length], 'feint', start, { windowMs: shortest * this.cfg.feint.windowFraction }));
+      }
+      return prompts;
     };
     const setTask: Task = {
-      side: off, kind: 'set', prompts: makeSets(t), bailable: true,
-      onDone: (p, grade, tt) => this.releaseSet(opts.find((o) => `set:${o.type}` === p.target)!, grade, tt),
+      side: off, kind: 'set', prompts: makeSets(t, undefined, true), bailable: true,
+      onDone: (p, grade, tt) => {
+        if (p.target === 'feint') {
+          // A false lean toward one of the real options; the clock on the real sets keeps running.
+          const lean = pick(this.rng, opts.map((o) => o.type));
+          this.feint = { lean, at: tt };
+          this.emit({ t: 'feint', at: tt, side: off, lean });
+          setTask.prompts = setTask.prompts.filter((q) => q !== p);
+          return this.setTask(setTask, off);
+        }
+        this.releaseSet(opts.find((o) => `set:${o.type}` === p.target)!, grade, tt);
+      },
       onMiss: (tt) => this.point(def, 'ball handling', tt),
     };
     setTask.respawn = (tt) => {
@@ -569,6 +645,7 @@ export class RallyEngine {
       setGrade: set.grade, hitterLane: set.lane, blockLane: this.block.lane, blockLevel: this.block.level,
       abandoned, stamina: this.stamina, tier: this.tier,
     }, this.cfg);
+    if (this.feint) d.windowMs *= 1 - this.cfg.feint.spikeWindowCost; // the fake spent part of the hitter's time
     const targets = this.cfg.zones.filter((z) => !d.closedZones.includes(z)).map((z) => `zone:${z}`);
     if (d.handsOpen) targets.push('zone:hands');
     const make = (start: number) => {

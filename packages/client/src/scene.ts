@@ -53,6 +53,21 @@ export interface Mannequin {
   poseStart: number;
   poseMs: number;
   side: Side;
+  /** A body tell (setter lean, hitter approach) blended over the stance. */
+  tell: BodyTell | null;
+  lastTell: BodyTell | null;
+  tellMix: number;
+}
+
+/** A readable body shape. Yaw is relative to facing the net; arms are raise angles. */
+export interface BodyTell {
+  yaw: number;
+  arch: number; // negative leans back
+  crouch: number; // body height scale
+  armL: number;
+  armR: number;
+  lift: number; // small hop (jump set)
+  tipArm: boolean; // hitting arm held back
 }
 
 interface Arc {
@@ -267,7 +282,7 @@ export class GreyScene {
     g.position.copy(home);
     g.rotation.y = side === 0 ? 0 : Math.PI; // face the net
     this.scene.add(g);
-    return { group: g, body, armL, armR, target: home.clone(), pose: 'idle', poseStart: 0, poseMs: 0, side };
+    return { group: g, body, armL, armR, target: home.clone(), pose: 'idle', poseStart: 0, poseMs: 0, side, tell: null, lastTell: null, tellMix: 0 };
   }
 
   resize() {
@@ -308,6 +323,11 @@ export class GreyScene {
   }
 
   /** Arms up for a pass or set. */
+  /** Show (or clear) a body tell on one player. */
+  setTell(side: Side, role: Role, tell: BodyTell | null) {
+    this.players[side][role].tell = tell;
+  }
+
   arms(side: Side, role: Role, now: number, ms = 450) {
     const m = this.players[side][role];
     if (m.pose === 'jump' && now < m.poseStart + m.poseMs) return;
@@ -430,11 +450,29 @@ export class GreyScene {
     } else if (m.pose === 'jump' || m.pose === 'arms') {
       m.pose = 'ready';
     }
+    let armL = armUp;
+    let armR = armUp;
+    // Tells snap in fast (they are information) and fade out gently.
+    if (m.tell) m.lastTell = m.tell;
+    m.tellMix += ((m.tell ? 1 : 0) - m.tellMix) * Math.min(1, dt * (m.tell ? 16 : 6));
+    const T = m.lastTell;
+    const mix = T ? m.tellMix : 0;
+    const airborne = m.pose === 'jump' && t < 1;
+    if (T && mix > 0.001) {
+      if (!airborne) {
+        crouch += (T.crouch - crouch) * mix;
+        arch += (T.arch - arch) * mix;
+        armL += (T.armL - armL) * mix;
+        armR += (T.armR - armR) * mix;
+        y += T.lift * mix;
+      } else if (T.tipArm && mix > 0.5) armR = Math.min(armR, 1.3);
+    }
     g.position.y = y;
     m.body.scale.y = crouch;
-    m.body.rotation.x = arch * (m.side === 0 ? 1 : 1);
-    m.armL.rotation.x = -armUp;
-    m.armR.rotation.x = -armUp;
+    m.body.rotation.x = arch;
+    m.body.rotation.y = T ? T.yaw * mix : 0;
+    m.armL.rotation.x = -armL;
+    m.armR.rotation.x = -armR;
     m.armL.rotation.z = arch ? -0.5 : -0.1;
     m.armR.rotation.z = arch ? 0.5 : 0.1;
   }

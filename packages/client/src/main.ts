@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import './style.css';
 import {
   RallyEngine, Bot, CONFIG, other,
-  type BotLevel, type EngineEvent, type Lane, type PromptView, type Side, type Grade, type SetType,
+  type BotLevel, type EngineEvent, type Lane, type PromptView, type Side, type Grade, type SetType, type Tells,
 } from '@keystrike/shared';
-import { GreyScene, homePos, laneX, zonePos, zSign, type Role } from './scene';
+import { GreyScene, homePos, laneX, zonePos, zSign, type Role, type BodyTell } from './scene';
 import { Fx } from './fx';
 import { Director, type Subject } from './director';
 import { Previews, OPTION_COLORS, cssColor, type Preview } from './previews';
@@ -181,8 +181,10 @@ addEventListener('keydown', (ev) => {
 
 // ------------------------------------------------------------------ anchors: where each word sits in the scene
 
+/** A C pass pulls the setter off the net: a tell nobody can hide. */
+const offNet: [boolean, boolean] = [false, false];
 function setterPos(side: Side) {
-  return homePos(side, 'S');
+  return offNet[side] ? new THREE.Vector3(laneX('R', side) * 0.15, 0, zSign(side) * 3.4) : homePos(side, 'S');
 }
 
 function anchorFor(p: PromptView, e: RallyEngine): THREE.Vector3 {
@@ -199,6 +201,9 @@ function anchorFor(p: PromptView, e: RallyEngine): THREE.Vector3 {
       const v = new THREE.Vector3(laneX(arg as Lane, side) * 0.8, 2.3, zSign(side) * 6.5);
       return v;
     }
+    case 'feint':
+      // Low and in front of the setter, clear of every set word.
+      return setterPos(side).clone().setY(1.2).add(new THREE.Vector3(0.9, 0, zSign(side) * 1.9));
     case 'set': {
       const t = arg as SetType;
       const lane = CONFIG.setLane[t];
@@ -411,6 +416,8 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       break;
     }
     case 'pass': {
+      offNet[ev.side] = ev.grade === 'C';
+      scene.moveTo(ev.side, 'S', setterPos(ev.side));
       scene.throwBall(setterPos(ev.side).clone().setY(2.6), now, ev.via === 'free' ? 300 : 650, ev.grade === 'C' ? 1.2 : 2.4);
       for (const s of [0, 1] as Side[]) for (const r of ['BL', 'BR'] as Role[]) scene.moveTo(s, r, homePos(s, r));
       if (ev.via === 'cover') say(`${who(ev.side)} covered the block!`, 1000);
@@ -420,13 +427,17 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       director.cut(ev.side === ME ? 'set' : 'readSet', () => ({ ...setSubj(), grade: ev.grade }), now);
       break;
     }
+    case 'feint':
+      if (ev.side === ME) say('Feint! Their blockers see a false lean', 900);
+      break;
     case 'set': {
       const role: Role = ev.type === 'dump' ? 'S' : ev.lane === 'L' ? 'OH' : ev.lane === 'M' ? 'MB' : 'OPP';
       const hp = homePos(ev.side, role);
       const dest = new THREE.Vector3(laneX(ev.lane, ev.side), 3.0, zSign(ev.side) * 0.5);
       fx.impact(scene.project(scene.ball.position), false, ev.grade);
       scene.arms(ev.side, 'S', now);
-      if (ev.type !== 'dump') director.cut(ev.side === ME ? 'approach' : 'readApproach', subj(ev.side, role, () => (ev.side === ME ? ballPos() : courtMid(ME))), now);
+      // While you block, the camera holds its fixed view through the net; it moves again at their take-off.
+      if (ev.type !== 'dump' && ev.side === ME) director.cut('approach', subj(ev.side, role, ballPos), now);
       if (ev.type === 'dump') scene.jump(ev.side, 'S', now, 500);
       else {
         scene.throwBall(dest, now, ev.flightMs + 80, ev.type === 'high' ? 4.5 : ev.type === 'quick' ? 0.4 : 1.4);
@@ -502,6 +513,8 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       break;
     }
     case 'point': {
+      offNet[0] = offNet[1] = false;
+      for (const s of [0, 1] as Side[]) scene.moveTo(s, 'S', homePos(s, 'S'));
       const reason = reasonText[ev.reason] ?? ev.reason;
       say(`${ev.winner === ME ? 'POINT YOU' : 'POINT BOT'} · ${reason}`, CONFIG.timing.pointPauseMs);
       const land = scene.ball.position.clone().setY(0.16);
@@ -558,6 +571,7 @@ function labelFor(p: PromptView): string {
     case 'serve': return arg === 'float' ? 'float serve · safe' : 'jump serve · hard';
     case 'receive': return 'pass';
     case 'set': return SET_LABEL[arg as SetType];
+    case 'feint': return 'feint · fake a lean first';
     case 'lane': return 'block here';
     case 'stack': return 'add a blocker';
     case 'zone': return arg === 'hands' ? 'off their hands' : arg.endsWith('1') ? 'short' : 'deep';
@@ -572,7 +586,7 @@ function labelFor(p: PromptView): string {
 const CAPTION: Record<string, string> = {
   serve: 'YOUR SERVE · short word is a safe float, long word is a jump serve',
   receive: 'RECEIVE · type it before the ball lands',
-  set: 'SET · each word sends the ball to a different hitter',
+  set: 'SET · each word sends the ball to a different hitter · the 2-letter word fakes a lean first',
   lane: 'BLOCK · type a lane word to send your blockers there, or wait to see the set',
   stack: 'BLOCK · keep typing to stack the wall until they jump · Space bails',
   spike: 'SPIKE · type a word to hit to that spot',
@@ -613,8 +627,6 @@ function gradeClass(g: Grade) {
 function renderHud(e: RallyEngine) {
   const v = e.view(ME, clock);
   const role = e.offense === null ? (e.server === ME ? 'serving' : 'receiving') : e.offense === ME ? 'attacking' : 'defending';
-  const tend = e.tendencies[BOT];
-  const tendTotal = Object.values(tend).reduce((a, b) => a + b, 0);
   const now = performance.now();
   hudEl.innerHTML = `
     <div class="top">
@@ -631,13 +643,91 @@ function renderHud(e: RallyEngine) {
     ${v.recovering ? '<div class="recover">recovering…</div>' : ''}
     ${caption(e) ? `<div class="caption ${e.taskKind(ME) ? 'mine' : ''}">${caption(e)}</div>` : ''}
     ${now < bannerUntil ? `<div class="banner">${banner}</div>` : ''}
+    ${tellTags(e)}
+    ${tendencyChart(e)}
     <div class="foot">
       <span>pass <b class="${gradeClass(e.pass)}">${e.offense === null ? '–' : e.pass}</b></span>
       ${e.set ? `<span>set <b>${e.set.type}</b> <b class="${gradeClass(e.set.grade)}">${e.set.grade}</b></span>` : ''}
       ${e.block.lane ? `<span>block <b>${e.block.lane}</b> level <b>${e.block.level}</b></span>` : ''}
       ${lastBlock ? `<span class="dim">last block: ${lastBlock}</span>` : ''}
-      ${tendTotal ? `<span class="dim">bot sets: ${Object.entries(tend).filter(([, n]) => n).map(([k, n]) => `${k} ${n}`).join(' · ')}</span>` : ''}
     </div>`;
+}
+
+// ------------------------------------------------------------------ body tells
+
+/** Turn toward a world point, as a yaw relative to facing the net. */
+function yawToward(side: Side, from: THREE.Vector3, to: THREE.Vector3) {
+  const f = new THREE.Vector3(0, 0, -zSign(side));
+  const d = to.clone().sub(from).setY(0).normalize();
+  return Math.atan2(f.z * d.x - f.x * d.z, f.x * d.x + f.z * d.z);
+}
+
+/** Setter shapes from the design: squared to the left for front sets, arched back for a back set, deep bend
+ *  and high hands for a high ball, a hop with quick hands for a quick, one hand dropping for a dump. */
+function setterShape(side: Side, lean: SetType | null): BodyTell {
+  const at = setterPos(side);
+  const left = yawToward(side, at, new THREE.Vector3(laneX('L', side), 0, at.z)) * 0.75;
+  const base: BodyTell = { yaw: left * 0.5, arch: 0, crouch: 0.9, armL: 2.3, armR: 2.3, lift: 0, tipArm: false }; // neutral: hands up, half turned
+  switch (lean) {
+    case 'high': return { ...base, yaw: left, crouch: 0.7, armL: 3.0, armR: 3.0 };
+    case 'fast': return { ...base, yaw: left, crouch: 0.88, armL: 2.5, armR: 2.5 };
+    case 'back': return { ...base, yaw: left, arch: -0.45, armL: 3.1, armR: 3.1 };
+    case 'quick': return { ...base, yaw: left * 0.4, crouch: 0.95, armL: 2.7, armR: 2.7, lift: 0.3 };
+    case 'dump': return { ...base, yaw: 0, armL: 2.7, armR: 0.5 };
+  }
+  return base;
+}
+
+/** Pose both teams from what the other side can see of them: you see their tells, and your own. */
+function applyTells(e: RallyEngine) {
+  for (const s of [0, 1] as Side[]) {
+    const seen: Tells = e.view(other(s), clock).tells;
+    scene.setTell(s, 'S', e.offense === s && e.phase === 'attack' ? setterShape(s, seen.lean) : null);
+    for (const r of ['OH', 'MB', 'OPP'] as Role[]) {
+      const hitting = e.offense === s && (e.phase === 'spike' || e.phase === 'overdrive') && e.set && hitterRole(e.set.lane) === r;
+      if (!hitting || !seen.approach) {
+        scene.setTell(s, r, null);
+        continue;
+      }
+      const from = scene.players[s][r].group.position;
+      const yaw = yawToward(s, from, new THREE.Vector3(laneX(seen.approach, other(s)), 0, zSign(other(s)) * 4.5));
+      scene.setTell(s, r, { yaw: yaw * 0.9, arch: -0.2, crouch: 1, armL: 1.6, armR: seen.tipArm ? 1.2 : 2.9, lift: 0, tipArm: seen.tipArm });
+    }
+  }
+}
+
+/** Plain-words version of what the opponent's bodies show (a learning aid; Tab hides it). */
+function tellTags(e: RallyEngine): string {
+  if (!showLabels) return '';
+  const tl = e.view(ME, clock).tells;
+  const tags: { at: THREE.Vector3; text: string }[] = [];
+  if (tl.toss) tags.push({ at: scene.players[BOT].BR.group.position.clone().setY(2.6), text: tl.toss === 'jump' ? 'high toss → jump serve' : 'low toss → float' });
+  if (e.offense === BOT && e.phase === 'attack') {
+    const lean = tl.lean ? `leaning ${SET_LABEL[tl.lean]}` : 'neutral';
+    tags.push({ at: setterPos(BOT).clone().setY(2.4), text: `${tl.setterOffNet ? 'off the net · ' : ''}${lean}` });
+  }
+  if (tl.approach && e.set) tags.push({ at: scene.players[BOT][hitterRole(e.set.lane)].group.position.clone().setY(3.6), text: `approach → ${tl.approach === 'L' ? 'left' : tl.approach === 'M' ? 'middle' : 'right'}${tl.tipArm ? ' · slow arm (short)' : ''}` });
+  return tags
+    .map(({ at, text }) => {
+      const p = scene.project(at);
+      return p.visible ? `<div class="tell" style="left:${p.x}px;top:${p.y}px">${text}</div>` : '';
+    })
+    .join('');
+}
+
+/** Each side's set choices this set, shown between rallies: habits get read. */
+function tendencyChart(e: RallyEngine): string {
+  if (!['point', 'prerally', 'setOver'].includes(e.phase)) return '';
+  const types: SetType[] = ['high', 'fast', 'back', 'quick', 'dump'];
+  const total = (s: Side) => types.reduce((a, t) => a + e.tendencies[s][t], 0);
+  if (!total(0) && !total(1)) return '';
+  const col = (s: Side, name: string) => {
+    const n = Math.max(1, total(s));
+    return `<div class="tcol"><h4>${name}</h4>${types
+      .map((t) => `<div class="trow"><span>${t}</span><i style="width:${(e.tendencies[s][t] / n) * 100}%"></i><b>${e.tendencies[s][t]}</b></div>`)
+      .join('')}</div>`;
+  };
+  return `<div class="tend"><div class="ttitle">SET TENDENCIES · this set</div>${col(ME, 'YOU')}${col(BOT, 'BOT')}</div>`;
 }
 
 // ------------------------------------------------------------------ loop
@@ -667,6 +757,7 @@ function frame(t: number) {
       history.push({ t: pnow, s: scene.snapshot() });
       while (history.length && history[0].t < pnow - 2500) history.shift();
     }
+    applyTells(engine);
     anchors = renderWords(engine);
     renderHud(engine);
   }

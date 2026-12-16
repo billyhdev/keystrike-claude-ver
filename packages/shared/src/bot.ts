@@ -17,7 +17,10 @@ export class Bot {
   private planKey = '';
   private laneDecision: { at: number; lane: Lane | 'wait' } | null = null;
   private laneTaskKey = '';
+  private seenLean: string | null = null; // the last setter lean this bot reacted to
+  private pendingRead: Lane | null = null; // lane to commit to after a bail
   private skill: Config['bot'][BotLevel];
+  private cfg: Config;
 
   constructor(
     private engine: RallyEngine,
@@ -28,6 +31,7 @@ export class Bot {
   ) {
     this.rng = mulberry32(seed);
     this.skill = cfg.bot[level];
+    this.cfg = cfg;
   }
 
   setLevel(level: BotLevel, cfg: Config = CONFIG) {
@@ -53,8 +57,18 @@ export class Bot {
       if (tk !== this.laneTaskKey) {
         this.laneTaskKey = tk;
         const early = this.rng() < this.skill.earlyCommit;
-        const guess = e.pass === 'C' ? 'L' : (['L', 'L', 'M', 'R'] as Lane[])[Math.floor(this.rng() * 4)];
-        this.laneDecision = early ? { at: t + 250 + this.rng() * 700, lane: guess } : { at: Infinity, lane: 'wait' };
+        // Off the net means a high outside ball; otherwise guess from their habits this set.
+        const guess = v.tells.setterOffNet ? 'L' : this.tendencyGuess();
+        this.laneDecision = this.pendingRead
+          ? { at: t + this.skill.reactionMs, lane: this.pendingRead }
+          : early ? { at: t + 250 + this.rng() * 700, lane: guess } : { at: Infinity, lane: 'wait' };
+        this.pendingRead = null;
+      }
+      // Read the setter's body: a lean it believes sends the block there (feints fool it too).
+      const lean = v.tells.lean;
+      if (lean && lean !== this.seenLean) {
+        this.seenLean = lean;
+        if (this.rng() < this.skill.tellRead) this.laneDecision = { at: t + this.skill.reactionMs, lane: this.cfg.setLane[lean] };
       }
       const d = this.laneDecision!;
       let lane: Lane | null = null;
@@ -68,6 +82,18 @@ export class Bot {
         if (p) this.typeWord(p.word, t, 0);
       }
     }
+
+    // Committed and stacking, but the setter now shows a different lane: maybe bail and move.
+    if (kind === 'stack' && e.block.lane && !e.set && v.tells.lean && v.tells.lean !== this.seenLean) {
+      this.seenLean = v.tells.lean;
+      const lane = this.cfg.setLane[v.tells.lean];
+      if (lane !== e.block.lane && this.rng() < this.skill.tellRead * 0.6) {
+        this.queue = [{ at: t + this.skill.reactionMs, key: ' ' }];
+        this.pendingRead = lane;
+        this.planKey = '';
+      }
+    }
+    if (kind !== 'lane' && kind !== 'stack') this.seenLean = null;
 
     while (this.queue.length && this.queue[0].at <= t) {
       const k = this.queue.shift()!;
@@ -85,10 +111,19 @@ export class Bot {
         return this.typeWord(p.word, t, 300 + this.rng() * 500);
       }
       case 'set': {
+        const fake = visible.find((q) => q.target === 'feint');
+        if (fake && this.rng() < s.feint) return this.typeWord(fake.word, t, 200 + this.rng() * 250);
+        const sets = visible.filter((q) => q.target !== 'feint');
         const weights: Record<SetType, number> = { high: 3, fast: 3, back: 2, quick: 2 * s.cps / 4, dump: 1 };
+        // Steer away from a lane the blockers have already moved to.
+        const blocked = this.engine.block.lane;
+        const w = (q: PromptView) => {
+          const type = q.target.split(':')[1] as SetType;
+          return weights[type] * (blocked && this.cfg.setLane[type] === blocked ? 0.35 : 1);
+        };
         // Only pick words it expects to finish inside the window.
-        const doable = visible.filter((q) => 450 + (q.word.length / s.cps) * 1000 < q.remainingMs * 0.95);
-        const p = this.weighted(doable.length ? doable : visible, (q) => weights[q.target.split(':')[1] as SetType]);
+        const doable = sets.filter((q) => 450 + (q.word.length / s.cps) * 1000 < q.remainingMs * 0.95);
+        const p = this.weighted(doable.length ? doable : sets, w);
         return this.typeWord(p.word, t, 250 + this.rng() * 350);
       }
       case 'spike': {
@@ -112,6 +147,17 @@ export class Bot {
       default:
         return this.typeWord(visible[0].word, t, 120 + this.rng() * 200);
     }
+  }
+
+  /** Guess the lane from the opponent's set habits this set (plus one of each, so early guesses are spread). */
+  private tendencyGuess(): Lane {
+    const tend = this.engine.tendencies[this.side === 0 ? 1 : 0];
+    const byLane: Record<Lane, number> = { L: 1, M: 1, R: 1 };
+    for (const [type, n] of Object.entries(tend)) byLane[this.cfg.setLane[type as SetType]] += n;
+    const total = byLane.L + byLane.M + byLane.R;
+    let x = this.rng() * total;
+    for (const l of ['L', 'M', 'R'] as Lane[]) if ((x -= byLane[l]) <= 0) return l;
+    return 'R';
   }
 
   private weighted(list: PromptView[], w: (p: PromptView) => number): PromptView {

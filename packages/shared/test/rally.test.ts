@@ -56,7 +56,7 @@ describe('rally state machine', () => {
     expect(e.offense).toBe(1);
     expect(e.pass).toBe('S');
     // Setter sees all five sets on an S pass
-    expect(e.view(1, t).prompts.map((p) => p.target).sort()).toEqual(['set:back', 'set:dump', 'set:fast', 'set:high', 'set:quick']);
+    expect(e.view(1, t).prompts.map((p) => p.target).sort()).toEqual(['feint', 'set:back', 'set:dump', 'set:fast', 'set:high', 'set:quick']);
     // Defender lane words are open at once, so the block can start while their setter sets
     e.update(t);
     expect(e.view(0, t).prompts.map((p) => p.target).sort()).toEqual(['lane:L', 'lane:M', 'lane:R']);
