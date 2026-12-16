@@ -1,0 +1,19 @@
+{
+  "name": "keystrike",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "dev": "npm run dev -w @keystrike/client",
+    "build": "npm run build -w @keystrike/client",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/client",
+    "sim": "tsx scripts/sim.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
