@@ -22,6 +22,10 @@ export const CONFIG = {
   },
 
   timing: {
+    // Global pace: 1 is the design doc's speed. Higher is slower. Stretches word windows, set flights,
+    // delays and pauses; reaction keys (flash, cover) keep their millisecond grades.
+    pace: 1.4,
+    paceOptions: { relaxed: 1.7, standard: 1.4, tournament: 1.0 } as Record<string, number>,
     bailRecoveryMs: 250, // Space costs this long before keys register again
     rallyStartDelayMs: 900, // pause before the serve words appear
     pointPauseMs: 1800, // pause after a point

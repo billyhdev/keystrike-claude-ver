@@ -17,7 +17,7 @@ function type(e: RallyEngine, side: Side, match: string | ((target: string) => b
 }
 
 function start(seed = 5) {
-  const e = new RallyEngine({ seed, firstServer: 0 });
+  const e = new RallyEngine({ seed, firstServer: 0, pace: 1 });
   e.start(0);
   const t = CONFIG.timing.rallyStartDelayMs + 1;
   e.update(t);
@@ -181,7 +181,7 @@ describe('rally state machine', () => {
   });
 
   it('bot vs bot plays a whole match with no word repeated, ending best of three to 15 by 2', () => {
-    const e = new RallyEngine({ seed: 99 });
+    const e = new RallyEngine({ seed: 99, pace: 1 });
     const bots = [new Bot(e, 0, 'normal', 1), new Bot(e, 1, 'hard', 2)];
     let t = 0;
     e.start(0);
@@ -205,4 +205,16 @@ describe('rally state machine', () => {
     expect(e.dealer.used.size).toBeGreaterThan(200);
     expect(new Set(drawn).size).toBe(drawn.length);
   }, 60000);
+});
+
+describe('pace', () => {
+  it('stretches word windows and flights but not reaction keys', () => {
+    const slow = new RallyEngine({ seed: 5, firstServer: 0, pace: 1.5 });
+    slow.start(0);
+    const t = CONFIG.timing.rallyStartDelayMs * 1.5 + 1;
+    slow.update(t);
+    expect(slow.phase).toBe('serve');
+    const p = slow.view(0, t).prompts[0];
+    expect(p.windowMs).toBeCloseTo(CONFIG.serve.windowMs * 1.5);
+  });
 });

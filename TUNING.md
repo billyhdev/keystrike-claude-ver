@@ -4,6 +4,7 @@ All of these live in `packages/shared/src/config.ts`. Times in ms. Lengths are s
 
 | What | Key | Default | Notes |
 | --- | --- | --- | --- |
+| Pace | `timing.pace`, `paceOptions` | 1.4; relaxed 1.7, standard 1.4, tournament 1.0 | stretches word windows, flights and pauses; reaction grades stay in real ms. Picked in the menu |
 | Grade S / A | `grading.sFraction`, `aFraction`, `aMaxTypos` | 0.5, 0.75, 1 | fraction of window used |
 | Grace for C | `grading.graceMs` | 300 | |
 | Reaction grades | `grading.reactionMs` | S 180, A 260, B 350, C 450 | flash and cover |

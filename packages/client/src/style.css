@@ -63,7 +63,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1713; col
 .flow.f1 { left: calc(50% + 150px); }
 .flow.f1 i { background: #4fe0e0; }
 .stuff { position: absolute; transform: translate(-50%, -50%); font: 800 14px/1 ui-monospace, monospace; color: #4fe0e0; background: rgba(0, 0, 0, 0.6); padding: 3px 6px; border-radius: 4px; }
-.recover { position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); color: #ff9a3a; font-weight: 700; }
+.recover { position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%); color: #ff9a3a; font-weight: 700; }
 .banner { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); font: 900 40px/1 ui-sans-serif, system-ui; letter-spacing: 0.06em; text-shadow: 0 4px 0 #000, 0 0 30px rgba(255, 160, 60, 0.6); white-space: nowrap; }
 .foot { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; font-size: 13px; background: rgba(0, 0, 0, 0.45); padding: 6px 14px; border-radius: 6px; white-space: nowrap; }
 .foot .dim { opacity: 0.6; }
@@ -79,3 +79,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1713; col
 .hint { margin-top: 18px; }
 details { margin-top: 10px; font-size: 14px; opacity: 0.9; }
 details li { margin: 4px 0; }
+
+/* What each word does */
+.word .tag { font: 700 11px/1 ui-sans-serif, system-ui; letter-spacing: 0.04em; color: #cfe; background: rgba(0, 0, 0, 0.55); padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
+.word.reaction .tag { font-size: 13px; color: #ffd23a; }
+body.no-labels .word .tag { display: none; }
+.caption { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); font: 700 17px/1.2 ui-sans-serif, system-ui; padding: 8px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #cfd8d3; white-space: nowrap; }
+.caption.mine { color: #111; background: #ffb43a; box-shadow: 0 0 20px rgba(255, 160, 60, 0.5); }

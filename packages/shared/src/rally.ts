@@ -114,6 +114,7 @@ export interface EngineOptions {
   seed: number;
   config?: Config;
   firstServer?: Side;
+  pace?: number;
 }
 
 export class RallyEngine {
@@ -139,6 +140,8 @@ export class RallyEngine {
   tendencies: [Record<SetType, number>, Record<SetType, number>] = [emptyTend(), emptyTend()];
   lastPoint: { winner: Side; reason: PointReason } | null = null;
   winner: Side | null = null;
+  /** Multiplies every window, flight and pause (not reaction grades). Set per match from config or the menu. */
+  pace: number;
 
   private rng: Rng = Math.random;
   private nextId = 1;
@@ -155,6 +158,7 @@ export class RallyEngine {
     this.cfg = opts.config ?? CONFIG;
     this.seed = opts.seed >>> 0;
     this.server = opts.firstServer ?? 0;
+    this.pace = opts.pace ?? this.cfg.timing.pace;
   }
 
   // ---------------------------------------------------------------- public API
@@ -341,9 +345,11 @@ export class RallyEngine {
   }
 
   private prompt(side: Side, kind: PromptKind, word: string, target: string, startAt: number, d: Partial<Dials> & { windowMs: number }, extra: Partial<Prompt> = {}): Prompt {
+    // Pace stretches word windows; reaction keys stay graded in real milliseconds.
+    const k = extra.reaction ? 1 : this.pace;
     return {
       id: this.nextId++, side, kind, word, target, startAt,
-      shownAt: startAt + (d.lateMs ?? 0), windowMs: d.windowMs, drift: d.drift ?? 0,
+      shownAt: startAt + (d.lateMs ?? 0) * this.pace, windowMs: d.windowMs * k, drift: d.drift ?? 0,
       reaction: false, untimed: false, ...extra,
     };
   }
@@ -376,7 +382,7 @@ export class RallyEngine {
     this.setTask(null, 1);
     this.phase = 'prerally';
     this.emit({ t: 'rally', at: t, rally: this.rally, server: this.server, tier: this.tier });
-    this.schedule(t + this.cfg.timing.rallyStartDelayMs, (tt) => this.startServe(tt));
+    this.schedule(t + this.cfg.timing.rallyStartDelayMs * this.pace, (tt) => this.startServe(tt));
   }
 
   private startServe(t: number) {
@@ -457,7 +463,7 @@ export class RallyEngine {
 
     // Defender: lane words, delayed by a clean pass.
     const ld = laneDials(pass, this.stamina, this.cfg);
-    this.startLaneTask(def, t + ld.delayMs);
+    this.startLaneTask(def, t + ld.delayMs * this.pace);
   }
 
   private startLaneTask(def: Side, at: number) {
@@ -513,7 +519,7 @@ export class RallyEngine {
     this.tendencies[off][opt.type]++;
     const fl = flightMs(opt.type, this.pass, this.cfg);
     this.set = { type: opt.type, lane: opt.lane, grade, releasedAt: t };
-    this.emit({ t: 'set', at: t, side: off, type: opt.type, lane: opt.lane, grade, flightMs: fl });
+    this.emit({ t: 'set', at: t, side: off, type: opt.type, lane: opt.lane, grade, flightMs: fl * this.pace });
 
     if (this.block.lane === opt.lane) {
       this.addFlow(def, this.cfg.flow.perRead);
@@ -525,7 +531,7 @@ export class RallyEngine {
       this.setTask(null, def);
       this.phase = 'flight';
       this.emit({ t: 'freeBall', at: t, side: off });
-      this.schedule(t + 900, (tt) => {
+      this.schedule(t + 900 * this.pace, (tt) => {
         this.cross(tt);
         this.emit({ t: 'pass', at: tt, side: def, grade: this.cfg.freeBallPass, via: 'free', target: 'M' });
         this.startAttack(def, this.cfg.freeBallPass, tt);
@@ -542,7 +548,7 @@ export class RallyEngine {
     }
 
     this.phase = 'flight';
-    this.schedule(t + fl, (tt) => this.takeoff(tt));
+    this.schedule(t + fl * this.pace, (tt) => this.takeoff(tt));
   }
 
   private openZones(): string[] {
@@ -556,7 +562,7 @@ export class RallyEngine {
     const def = other(off);
     const set = this.set!;
     this.setTask(null, def); // the block is frozen at take-off
-    const abandoned = this.block.lane === null && this.block.bailedAt !== null && t - this.block.bailedAt <= this.cfg.spike.abandonRecentMs;
+    const abandoned = this.block.lane === null && this.block.bailedAt !== null && t - this.block.bailedAt <= this.cfg.spike.abandonRecentMs * this.pace;
     this.emit({ t: 'takeoff', at: t, side: off, lane: set.lane, blockLane: this.block.lane, blockLevel: this.block.level });
     this.phase = 'spike';
     const d = spikeDials({
@@ -586,7 +592,7 @@ export class RallyEngine {
   private offerOverdrive(spike: { zone: string; grade: Grade; aimHands: boolean }, t: number) {
     const off = this.offense!;
     this.phase = 'overdrive';
-    this.overdriveOffer = { until: t + this.cfg.overdrive.startWithinMs, spike };
+    this.overdriveOffer = { until: t + this.cfg.overdrive.startWithinMs * this.pace, spike };
     this.emit({ t: 'overdriveOffer', at: t, side: off });
     const word = this.drawWords([{ len: this.cfg.overdrive.len + this.stamina }])[0];
     const lane = this.set!.lane;
@@ -605,7 +611,7 @@ export class RallyEngine {
       onBail: (tt) => this.bankOverdrive(tt),
     };
     this.setTask(task, off);
-    this.schedule(t + this.cfg.overdrive.startWithinMs, (tt) => {
+    this.schedule(t + this.cfg.overdrive.startWithinMs * this.pace, (tt) => {
       if (this.tasks[off] === task && this.typing[off].locked === null) this.bankOverdrive(tt);
     });
   }
@@ -715,7 +721,7 @@ export class RallyEngine {
         return;
       }
       this.phase = 'setOver';
-      this.schedule(t + this.cfg.timing.setPauseMs, (tt) => {
+      this.schedule(t + this.cfg.timing.setPauseMs * this.pace, (tt) => {
         this.score = [0, 0];
         this.setIndex++;
         this.tendencies = [emptyTend(), emptyTend()];
@@ -725,7 +731,7 @@ export class RallyEngine {
       return;
     }
     this.server = winner;
-    this.schedule(t + this.cfg.timing.pointPauseMs, (tt) => this.beginRally(tt));
+    this.schedule(t + this.cfg.timing.pointPauseMs * this.pace, (tt) => this.beginRally(tt));
   }
 }
 

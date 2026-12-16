@@ -18,6 +18,8 @@ const menuEl = $('menu');
 let engine: RallyEngine | null = null;
 let bot: Bot | null = null;
 let level: BotLevel = 'normal';
+let paceName = 'standard';
+let showLabels = true;
 let clock = 0; // game time in ms (stops while paused)
 let paused = false;
 let lastFrame = performance.now();
@@ -40,7 +42,11 @@ function showMenu(title = 'KEYSTRIKE', sub = 'grey-box rally · milestone 1') {
       <div class="levels">
         ${(['easy', 'normal', 'hard'] as BotLevel[]).map((l) => `<button data-l="${l}" class="${l === level ? 'on' : ''}">${l}</button>`).join('')}
       </div>
-      <p class="hint">Click here, then press <b>Enter</b> to play · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
+      <p>Pace</p>
+      <div class="levels paces">
+        ${Object.keys(CONFIG.timing.paceOptions).map((n) => `<button data-p="${n}" class="${n === paceName ? 'on' : ''}">${n}</button>`).join('')}
+      </div>
+      <p class="hint">Click here, then press <b>Enter</b> to play · <b>Tab</b> shows or hides word labels · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
       <details><summary>How a rally works</summary>
         <ol>
           <li><b>Serve</b>: short word floats, long word jump-serves.</li>
@@ -56,7 +62,9 @@ function showMenu(title = 'KEYSTRIKE', sub = 'grey-box rally · milestone 1') {
   menuEl.style.display = 'flex';
   menuEl.querySelectorAll('button').forEach((b) =>
     b.addEventListener('click', () => {
-      level = (b as HTMLElement).dataset.l as BotLevel;
+      const d = (b as HTMLElement).dataset;
+      if (d.l) level = d.l as BotLevel;
+      if (d.p) paceName = d.p;
       showMenu(title, sub);
     }),
   );
@@ -65,7 +73,7 @@ function showMenu(title = 'KEYSTRIKE', sub = 'grey-box rally · milestone 1') {
 function startMatch() {
   menuEl.style.display = 'none';
   const seed = (Math.random() * 2 ** 32) >>> 0;
-  engine = new RallyEngine({ seed, firstServer: ME });
+  engine = new RallyEngine({ seed, firstServer: ME, pace: CONFIG.timing.paceOptions[paceName] });
   bot = new Bot(engine, BOT, level, seed ^ 0x9e3779b9);
   clock = 0;
   engine.start(clock);
@@ -76,6 +84,12 @@ function startMatch() {
 
 addEventListener('keydown', (ev) => {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === 'Tab') {
+    ev.preventDefault();
+    showLabels = !showLabels;
+    document.body.classList.toggle('no-labels', !showLabels);
+    return;
+  }
   if (!engine || engine.phase === 'matchOver') {
     if (ev.key === 'Enter') startMatch();
     return;
@@ -113,7 +127,8 @@ function anchorFor(p: PromptView, e: RallyEngine): THREE.Vector3 {
   switch (kind) {
     case 'serve': {
       const srv = scene.players[side].BR.group.position;
-      return new THREE.Vector3(srv.x + (arg === 'float' ? -1.6 : 1.6), 2.6, srv.z);
+      // Pulled toward the net so the near-side serve words stay on screen.
+      return new THREE.Vector3(srv.x * 0.6 + (arg === 'float' ? -1.8 : 1.8), 2.4, srv.z - zSign(side) * 3.2);
     }
     case 'receive': {
       const v = new THREE.Vector3(laneX(arg as Lane, side) * 0.8, 2.3, zSign(side) * 6.5);
@@ -156,7 +171,7 @@ function renderWords(e: RallyEngine) {
     if (!el) {
       el = document.createElement('div');
       el.className = `word kind-${p.kind}${p.reaction ? ' reaction' : ''}`;
-      el.innerHTML = `<div class="letters"></div><div class="bar"><i></i><b class="m50"></b><b class="m75"></b></div>`;
+      el.innerHTML = `<div class="letters"></div><div class="bar"><i></i><b class="m50"></b><b class="m75"></b></div><div class="tag">${labelFor(p)}</div>`;
       wordsEl.appendChild(el);
       wordEls.set(p.id, el);
     }
@@ -221,7 +236,7 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
   switch (ev.t) {
     case 'rally':
       scene.reset(ev.server);
-      if (ev.tier) say(`Rally ${ev.rally} · tier +${ev.tier}`, 900);
+      say(ev.server === ME ? 'YOUR SERVE' : 'BOT SERVES', CONFIG.timing.rallyStartDelayMs * e.pace + 400);
       break;
     case 'key':
       if (ev.side === ME && !ev.ok) {
@@ -245,7 +260,7 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       const recv = other(ev.side);
       scene.jump(ev.side, 'BR', now, ev.type === 'jump' ? 800 : 400);
       const dest = new THREE.Vector3(laneX(ev.target as Lane, recv) * 0.8, 0.9, zSign(recv) * 6.5);
-      const win = CONFIG.receive.windowMs * (ev.type === 'jump' ? CONFIG.receive.jumpWindowFactor : 1);
+      const win = CONFIG.receive.windowMs * e.pace * (ev.type === 'jump' ? CONFIG.receive.jumpWindowFactor : 1);
       scene.throwBall(dest, now, win * 0.85, ev.type === 'jump' ? 2.2 : 3.4);
       scene.moveTo(recv, ev.target === 'L' ? 'BL' : 'BR', dest.clone().setY(0));
       break;
@@ -342,11 +357,64 @@ function ballToDig(e: RallyEngine, outcome: 'soft' | 'through', now: number) {
   const lane = e.set?.lane ?? 'R';
   const zone = lastSpikeZone === 'hands' ? `${lane}${outcome === 'soft' ? 1 : 2}` : lastSpikeZone;
   const dest = zonePos(zone, off).setY(0.5);
-  const dig = CONFIG.dig.windowMs;
+  const dig = CONFIG.dig.windowMs * e.pace;
   scene.throwBall(dest, now, outcome === 'soft' ? dig * 0.9 : dig * 0.6, outcome === 'soft' ? 2.2 : 0.3);
   const deep = Math.abs(dest.z) > 4;
   const leftish = dest.x * (def === 0 ? 1 : -1) < 0;
   scene.moveTo(def, deep ? (leftish ? 'BL' : 'BR') : leftish ? 'OH' : 'OPP', dest.clone().setY(0));
+}
+
+// ------------------------------------------------------------------ what each word does (learning aid; Tab hides it)
+
+const SET_LABEL: Record<SetType, string> = {
+  high: 'high ball · left', fast: 'fast · left', back: 'back set · right', quick: 'quick · middle', dump: 'setter dump',
+};
+
+function labelFor(p: PromptView): string {
+  const [kind, arg] = p.target.split(':');
+  switch (kind) {
+    case 'serve': return arg === 'float' ? 'float serve · safe' : 'jump serve · hard';
+    case 'receive': return 'pass';
+    case 'set': return SET_LABEL[arg as SetType];
+    case 'lane': return 'block here';
+    case 'stack': return 'add a blocker';
+    case 'zone': return arg === 'hands' ? 'off their hands' : arg.endsWith('1') ? 'short' : 'deep';
+    case 'overdrive': return 'extra power · Enter skips';
+    case 'flash': return 'block touch!';
+    case 'cover': return 'cover!';
+    case 'dig': return 'dig';
+  }
+  return '';
+}
+
+const CAPTION: Record<string, string> = {
+  serve: 'YOUR SERVE · short word is a safe float, long word is a jump serve',
+  receive: 'RECEIVE · type it before the ball lands',
+  set: 'SET · each word sends the ball to a different hitter',
+  lane: 'BLOCK · type a lane word to send your blockers there, or wait to see the set',
+  stack: 'BLOCK · keep typing to stack the wall until they jump · Space bails',
+  spike: 'SPIKE · type a word to hit to that spot',
+  overdrive: 'OVERDRIVE · type it for extra power, or Enter to bank',
+  flash: 'BLOCK TOUCH · hit the letter now',
+  cover: 'COVER · hit the letter to save it',
+  dig: 'DIG · type it before the ball lands',
+};
+
+function caption(e: RallyEngine): string {
+  const mine = e.taskKind(ME);
+  if (mine && e.view(ME, clock).prompts.length) return CAPTION[mine];
+  switch (e.phase) {
+    case 'prerally': return e.server === ME ? 'YOUR SERVE · get ready' : 'BOT SERVES · get ready to receive';
+    case 'serve': return e.server === ME ? CAPTION.serve : 'Bot is serving…';
+    case 'receive': return 'Bot is passing…';
+    case 'attack': return e.offense === ME ? 'Waiting…' : 'Their setter has the ball · block words coming';
+    case 'flight': return e.offense === ME ? 'Set in the air · their blockers are moving' : 'Set in the air · the wall is locked when they jump';
+    case 'spike': case 'overdrive': return e.offense === ME ? '' : 'Their hitter is in the air…';
+    case 'contact': return '';
+    case 'cover': return 'Bot is covering…';
+    case 'dig': return 'Bot is digging…';
+  }
+  return '';
 }
 
 // ------------------------------------------------------------------ HUD
@@ -379,6 +447,7 @@ function renderHud(e: RallyEngine) {
     <div class="flow f1"><i style="width:${e.flow[1]}%"></i><span>FLOW</span></div>
     ${v.stuffChance !== null ? `<div class="stuff" style="left:${scene.project(scene.wallAnchor().setY(4.8)).x}px;top:${scene.project(scene.wallAnchor().setY(4.8)).y}px">stuff ${Math.round(v.stuffChance)}%</div>` : ''}
     ${v.recovering ? '<div class="recover">recovering…</div>' : ''}
+    ${caption(e) ? `<div class="caption ${e.taskKind(ME) ? 'mine' : ''}">${caption(e)}</div>` : ''}
     ${now < bannerUntil ? `<div class="banner">${banner}</div>` : ''}
     <div class="foot">
       <span>pass <b class="${gradeClass(e.pass)}">${e.offense === null ? '–' : e.pass}</b></span>

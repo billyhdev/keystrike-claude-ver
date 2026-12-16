@@ -12,7 +12,7 @@ npm run sim -- 10 normal hard   # headless bot-vs-bot matches with balance stats
 npm run build      # static build in packages/client/dist
 ```
 
-A physical keyboard is required. **Enter** starts, letters type, **Space** bails (cancels the current word or block commit, 250 ms recovery, fresh words), **Enter** during overdrive banks the spike, **Esc** pauses.
+A physical keyboard is required. **Enter** starts, letters type, **Space** bails (cancels the current word or block commit, 250 ms recovery, fresh words), **Enter** during overdrive banks the spike, **Esc** pauses, **Tab** shows or hides the labels under each word (a learning aid; the design keeps words unlabelled). The menu has a pace setting: standard is 1.4× the design doc's timings, tournament is the doc's speed.
 
 ## Layout
 
