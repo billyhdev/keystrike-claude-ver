@@ -95,7 +95,7 @@ function showMenu(title = 'KEYSTRIKE', sub = 'rally prototype · milestone 2') {
       <div class="levels paces">
         ${Object.keys(CONFIG.timing.paceOptions).map((n) => `<button data-p="${n}" class="${n === paceName ? 'on' : ''}">${n}</button>`).join('')}
       </div>
-      <p class="hint">Click here, then press <b>Enter</b> to play · <b>Tab</b> shows or hides word labels · <b>F2</b> switches dynamic and fixed camera · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
+      <p class="hint">Click here, then press <b>Enter</b> to play · <b>Tab</b> shows or hides word labels · <b>F2</b> fixed camera · <b>F3</b> varied shots · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
       <details><summary>How a rally works</summary>
         <ol>
           <li><b>Serve</b>: short word floats, long word jump-serves.</li>
@@ -137,6 +137,12 @@ function startMatch() {
 
 addEventListener('keydown', (ev) => {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === 'F3') {
+    ev.preventDefault();
+    director.variety = !director.variety;
+    say(director.variety ? 'Camera: varied shots' : 'Camera: steady shots', 800);
+    return;
+  }
   if (ev.key === 'F2') {
     ev.preventDefault();
     director.enabled = !director.enabled;
@@ -378,7 +384,7 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
           void el.offsetWidth;
           el.classList.add('typo');
         }
-        if (lastShakeId !== ev.at) director.shake(0.06);
+        if (lastShakeId !== ev.at) director.shake(0.015);
         lastShakeId = ev.at;
       }
       break;
@@ -465,7 +471,7 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       fx.impact(scene.project(contact), true, ev.tip ? 'C' : ev.grade);
       hitStop(ev.grade === 'S' ? 150 : ev.grade === 'A' ? 90 : 40);
       if (!ev.tip) speedLines(ev.overdrive ? 1 : 0.6, 380, ev.side === 0 ? -1 : 1);
-      if (ev.overdrive) director.shake(0.25);
+      if (ev.overdrive) director.shake(0.06);
       if (ev.overdrive) say('OVERDRIVE!', 700);
       break;
     }
@@ -476,7 +482,7 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       lastBlock = `${ev.row === 'wrong' ? 'wrong lane' : `level ${ev.row}`} → ${ev.outcome}  (${ev.odds.map((x) => Math.round(x)).join(' / ')})`;
       if (ev.outcome === 'stuff') {
         scene.throwBall(new THREE.Vector3(laneX(a, off), 0.2, zSign(off) * 1.5), now, 350, 0.6);
-        director.shake(0.3);
+        director.shake(0.08);
         fx.impact(scene.project(scene.wallAnchor()), true, 'S');
         say('STUFF BLOCK', 900);
       } else if (ev.outcome === 'tooled') {

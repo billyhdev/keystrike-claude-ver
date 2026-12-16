@@ -105,8 +105,8 @@ export const tactical: Pose = P(new THREE.Vector3(0, 15, 14), new THREE.Vector3(
 export const SHOTS: Record<string, Record<string, Path>> = {
   calm: { calm },
   serve: { overShoulder, wide, lowFront, track },
-  receive: { ballPov, track, wide, lowFront },
-  set: { orbit, lowFront, underNet, wide },
+  receive: { track, ballPov, wide, lowFront },
+  set: { wide, orbit, lowFront, underNet },
   approach: { crane, track, underNet, wide },
   spikeAttack: { hitterPov, overShoulder, underNet, wide },
   spikeDefend: { overBlock, underNet, lowFront, wide },
@@ -157,6 +157,10 @@ function clampArena(p: THREE.Vector3) {
 
 export class Director {
   enabled = true;
+  /** Off: every moment always uses its signature shot, so the camera is predictable. On: shuffled decks. */
+  variety = false;
+  /** Scales the horizon tilt. */
+  tiltScale = 0.45;
   private deck = new Deck();
   private key = 'calm';
   private path: Path = calm;
@@ -184,7 +188,7 @@ export class Director {
   /** Cut to a new shot for an action. The subject function is read every frame so the shot tracks. */
   cut(key: string, subject: () => Subject, now: number) {
     this.key = key;
-    const name = this.deck.pick(key);
+    const name = this.variety ? this.deck.pick(key) : Object.keys(SHOTS[key])[0];
     this.path = SHOTS[key][name];
     this.subject = subject;
     this.shotStart = now;
@@ -218,13 +222,14 @@ export class Director {
     }
     if (now < this.whipUntil) {
       want = { ...want, look: this.scene.ball.position.clone() };
-      this.look.step(want.look, dt, 520, 34);
-      this.pos.step(want.pos, dt, 90, 13);
+      this.look.step(want.look, dt, 220, 29.7);
+      this.pos.step(want.pos, dt, 60, 15.5);
     } else {
-      this.pos.step(want.pos, dt, 70, 11.5);
-      this.look.step(want.look, dt, 90, 13);
+      // Critically damped: smooth, no overshoot.
+      this.pos.step(want.pos, dt, 45, 13.4);
+      this.look.step(want.look, dt, 60, 15.5);
     }
-    this.roll += (want.roll - this.roll) * Math.min(1, dt * 6);
+    this.roll += (want.roll * this.tiltScale - this.roll) * Math.min(1, dt * 4);
     this.fov += (want.fov - this.fov) * Math.min(1, dt * 5);
     cam.position.copy(this.pos.x);
     if (this.shakeAmt > 0.002) {

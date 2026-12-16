@@ -47,7 +47,9 @@ About 66 rallies and 35 minutes per match, 3.2 attacks per rally. Points: kills 
 | Character frame rate | `scene.ts` `CHAR_FPS` | 12 |
 | Hit-stop at spike | `main.ts` `hitStop` on `spike` | S 150 ms, A 90, else 40; then 260 ms slow-mo from 0.35x |
 | Hang at the peak | `main.ts` on `takeoff` | 520 ms easing from 0.45x |
-| Camera spring | `director.ts` `update` | position k 70 c 11.5, look k 90 c 13 (slight overshoot); whip k 520 |
+| Camera spring | `director.ts` `update` | critically damped: position k 45, look k 60; whip k 220 |
+| Camera tilt and variety | `director.ts` `tiltScale`, `variety` | 0.45 of each shot's tilt; signature shot per moment (F3 for shuffled decks) |
+| Shake | `main.ts` `director.shake` | typo 0.015, stuff 0.08, overdrive 0.06 |
 | Word safe frame | `director.ts` `fit` | |x| < 0.82, -0.78 < y < 0.62 in NDC, words at least 0.2 x 0.12 apart |
 | Bloom | `scene.ts` | 0.3 base, up to 0.85 looking up, threshold 0.92 |
 | Replay length | `main.ts` `REPLAY_MS` | 1000 |
