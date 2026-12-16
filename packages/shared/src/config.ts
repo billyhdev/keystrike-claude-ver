@@ -88,7 +88,7 @@ export const CONFIG = {
   },
 
   flash: { windowMs: 450 }, // contact flash: graded by grading.reactionMs
-  cover: { windowMs: 350 }, // cover letter after a stuff block: a tighter reaction
+  cover: { windowMs: 220 }, // cover letter after a stuff block: a tighter reaction
 
   dig: {
     baseLen: 4,
