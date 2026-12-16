@@ -40,7 +40,7 @@ function showMenu(title = 'KEYSTRIKE', sub = 'grey-box rally · milestone 1') {
       <div class="levels">
         ${(['easy', 'normal', 'hard'] as BotLevel[]).map((l) => `<button data-l="${l}" class="${l === level ? 'on' : ''}">${l}</button>`).join('')}
       </div>
-      <p class="hint">Press <b>Enter</b> to play · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
+      <p class="hint">Click here, then press <b>Enter</b> to play · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
       <details><summary>How a rally works</summary>
         <ol>
           <li><b>Serve</b>: short word floats, long word jump-serves.</li>
