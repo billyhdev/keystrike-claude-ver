@@ -1,6 +1,6 @@
 # KEYSTRIKE
 
-A 1v1 browser volleyball game where every touch is a typing duel. This is **milestone 1: the grey-box rally** — one player against a bot, simple shapes, the full rally state machine, word rules, grading and pressure.
+A 1v1 browser volleyball game where every touch is a typing duel. Milestones 1 and 2 are in: the full rally against a bot, and the feel pass (cel shading, impact frames, camera director, hit-stop, replays).
 
 ## Run it
 
@@ -47,6 +47,18 @@ scripts/sim.ts    bot-vs-bot balance runs
 - **Two-letter lane words** run out of real words fast, so the pool tops up with made-up shout syllables (ka, zu, ...) then letter pairs. Still never repeated in a match.
 - **Setter tells, feints and the tendency chart** are milestone 3. The HUD already shows a plain bot set count line for tuning.
 
+## Milestone 2: feel pass
+
+- **Cel shading** (`client/src/toon.ts`, `scene.ts`): two-tone toon materials with a hard shadow step, inverted-hull ink outlines (they thicken as the camera gets close), glossy clear-coat wood floor, bloom that flares when the camera looks up at the lights, flat silhouette crowd. Characters animate at 12 fps while the camera runs at full rate.
+- **Impact frames** (`fx.ts`): jagged white and pale-blue bursts for two or three frames on hard contacts, gold sparks that hang, tick marks on soft contacts, a two-frame inverted flash on S grades, horizontal speed streaks on jump serves and spikes, ball squash at contact, stretch in flight and dry-brush hatching when fast.
+- **Camera director** (`director.ts`): a shot for every moment (serve, receive, set, approach, attacker and defender spike views, dig, replay), each with four or more paths dealt from a shuffled deck, horizon tilted 10-20 degrees in action and level between rallies, one continuous under-damped move per touch with a slight overshoot, whip pan at contact. While you have words to type, the shot is re-aimed and pulled back until every word is on screen and none overlap; failing that it uses the tactical view. **F2** switches to the fixed camera.
+- **Time dilation**: hit-stop and slow-mo at contact, a hang at the spiker's peak. Presentation only: the engine's windows are untouched, so timing stays fair (and server-safe).
+- **Words**: angled to the camera and scaled by distance; an S grade slams the word onto the screen as a brush stroke.
+- **Option previews** (`previews.ts`): every word shows what it does in its own colour: the ball's path and landing ring for serves, sets and spikes, the lane on the net for block commits and stacks, and zones closed by the block crossed out in red.
+- **Replay**: one second from a fresh angle after each point.
+
+Shared-skeleton GLB characters and ASSETS.md come with milestone 5.
+
 ## Not yet
 
-Time dilation, camera director, cel shading, impact frames (milestone 2); tells and feints (3); server, rooms and latency compensation (4); characters and specials (5).
+Tells and feints (3); server, rooms and latency compensation (4); characters and specials (5).

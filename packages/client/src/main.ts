@@ -5,6 +5,9 @@ import {
   type BotLevel, type EngineEvent, type Lane, type PromptView, type Side, type Grade, type SetType,
 } from '@keystrike/shared';
 import { GreyScene, homePos, laneX, zonePos, zSign, type Role } from './scene';
+import { Fx } from './fx';
+import { Director, type Subject } from './director';
+import { Previews, OPTION_COLORS, cssColor, type Preview } from './previews';
 
 const ME: Side = 0;
 const BOT: Side = 1;
@@ -14,6 +17,10 @@ const scene = new GreyScene($('scene') as unknown as HTMLCanvasElement);
 const wordsEl = $('words');
 const hudEl = $('hud');
 const menuEl = $('menu');
+const appEl = $('app');
+const fx = new Fx($('fx') as unknown as HTMLCanvasElement, appEl);
+const director = new Director(scene);
+const previews = new Previews(scene.scene);
 
 let engine: RallyEngine | null = null;
 let bot: Bot | null = null;
@@ -30,10 +37,52 @@ let bannerUntil = 0;
 let lastBlock = '';
 let lastShakeId = -1;
 let lastSpikeZone = 'M2';
+let lastLockedWord = '';
+
+// Presentation time: runs with the game clock, but freezes for a hit-stop and slows at contact.
+// The engine's windows are untouched, so timing stays fair; only what you see stretches.
+let pnow = 0;
+let freezeUntil = 0;
+let slowUntil = 0;
+let slowFrom = 0;
+let slowTo = 1;
+let speedUntil = 0;
+
+function hitStop(freezeMs: number, slowMs = 260, slowScale = 0.35) {
+  const now = performance.now();
+  freezeUntil = Math.max(freezeUntil, now + freezeMs);
+  slowFrom = freezeUntil;
+  slowUntil = freezeUntil + slowMs;
+  slowTo = slowScale;
+}
+
+function timeScale(now: number) {
+  if (now < freezeUntil) return 0;
+  if (now < slowUntil) return slowTo + (1 - slowTo) * ((now - slowFrom) / (slowUntil - slowFrom));
+  return 1;
+}
+
+function speedLines(strength: number, ms: number, dir = 1) {
+  fx.setSpeed(strength, dir);
+  speedUntil = performance.now() + ms;
+}
+
+// Replay: the last moments before a point, replayed once from a fresh angle.
+const history: { t: number; s: number[] }[] = [];
+let replay: { start: number; frames: number[][]; final: number[]; land: THREE.Vector3 } | null = null;
+const REPLAY_MS = 1000;
+
+// Camera subjects
+const facing = (side: Side) => new THREE.Vector3(0, 0, -zSign(side));
+const bodyAt = (side: Side, role: Role) => scene.players[side][role].group.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+const courtMid = (side: Side) => new THREE.Vector3(0, 0.5, zSign(side) * 4.5);
+const ballPos = () => scene.ball.position.clone();
+const subj = (side: Side, role: Role, N: () => THREE.Vector3) => (): Subject => ({ S: bodyAt(side, role), f: facing(side), N: N() });
+const hitterRole = (lane: Lane): Role => (lane === 'L' ? 'OH' : lane === 'M' ? 'MB' : 'OPP');
 
 // ------------------------------------------------------------------ menu
 
-function showMenu(title = 'KEYSTRIKE', sub = 'grey-box rally · milestone 1') {
+function showMenu(title = 'KEYSTRIKE', sub = 'rally prototype · milestone 2') {
   menuEl.innerHTML = `
     <div class="menu-card">
       <h1>${title}</h1>
@@ -46,7 +95,7 @@ function showMenu(title = 'KEYSTRIKE', sub = 'grey-box rally · milestone 1') {
       <div class="levels paces">
         ${Object.keys(CONFIG.timing.paceOptions).map((n) => `<button data-p="${n}" class="${n === paceName ? 'on' : ''}">${n}</button>`).join('')}
       </div>
-      <p class="hint">Click here, then press <b>Enter</b> to play · <b>Tab</b> shows or hides word labels · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
+      <p class="hint">Click here, then press <b>Enter</b> to play · <b>Tab</b> shows or hides word labels · <b>F2</b> switches dynamic and fixed camera · type the words · <b>Space</b> bails · <b>Esc</b> pauses</p>
       <details><summary>How a rally works</summary>
         <ol>
           <li><b>Serve</b>: short word floats, long word jump-serves.</li>
@@ -77,6 +126,10 @@ function startMatch() {
   bot = new Bot(engine, BOT, level, seed ^ 0x9e3779b9);
   clock = 0;
   engine.start(clock);
+  pnow = 0;
+  history.length = 0;
+  replay = null;
+  appEl.classList.remove('replay');
   lastBlock = '';
 }
 
@@ -84,6 +137,12 @@ function startMatch() {
 
 addEventListener('keydown', (ev) => {
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === 'F2') {
+    ev.preventDefault();
+    director.enabled = !director.enabled;
+    say(director.enabled ? 'Camera: dynamic' : 'Camera: fixed', 800);
+    return;
+  }
   if (ev.key === 'Tab') {
     ev.preventDefault();
     showLabels = !showLabels;
@@ -128,7 +187,7 @@ function anchorFor(p: PromptView, e: RallyEngine): THREE.Vector3 {
     case 'serve': {
       const srv = scene.players[side].BR.group.position;
       // Pulled toward the net so the near-side serve words stay on screen.
-      return new THREE.Vector3(srv.x * 0.6 + (arg === 'float' ? -1.8 : 1.8), 2.4, srv.z - zSign(side) * 3.2);
+      return new THREE.Vector3(srv.x * 0.6 + (arg === 'float' ? -1.6 : 1.6), 2.9, srv.z - zSign(side) * 1.4);
     }
     case 'receive': {
       const v = new THREE.Vector3(laneX(arg as Lane, side) * 0.8, 2.3, zSign(side) * 6.5);
@@ -162,9 +221,11 @@ function anchorFor(p: PromptView, e: RallyEngine): THREE.Vector3 {
 
 // ------------------------------------------------------------------ words overlay
 
-function renderWords(e: RallyEngine) {
+function renderWords(e: RallyEngine): THREE.Vector3[] {
   const v = e.view(ME, clock);
   const alive = new Set<number>();
+  const anchors: THREE.Vector3[] = [];
+  const pv: Preview[] = [];
   for (const p of v.prompts) {
     alive.add(p.id);
     let el = wordEls.get(p.id);
@@ -176,6 +237,11 @@ function renderWords(e: RallyEngine) {
       wordEls.set(p.id, el);
     }
     const locked = v.locked === p.id;
+    if (locked) lastLockedWord = p.word;
+    const color = OPTION_COLORS[v.prompts.indexOf(p) % OPTION_COLORS.length];
+    el.style.setProperty('--opt', cssColor(color));
+    const prev = previewFor(p, e, color, locked ? 'locked' : v.locked !== null ? 'dim' : 'idle');
+    if (prev) pv.push(prev);
     const typed = locked ? v.cursor : 0;
     const lettersEl = el.firstElementChild as HTMLElement;
     const key = `${typed}|${locked}|${v.locked}`;
@@ -190,8 +256,15 @@ function renderWords(e: RallyEngine) {
     el.classList.toggle('drift', p.drift > 0);
     el.style.setProperty('--drift', String(p.drift));
     el.classList.toggle('recover', v.recovering);
-    const a = scene.project(anchorFor(p, e));
-    el.style.transform = `translate(${a.x}px, ${a.y}px) translate(-50%, -50%)`;
+    const anchor = anchorFor(p, e);
+    anchors.push(anchor);
+    const a = scene.project(anchor);
+    // Large, angled to the camera, nearer words bigger.
+    const sc = Math.max(0.7, Math.min(1.45, 12 / a.dist));
+    const ry = (a.x / innerWidth - 0.5) * -24;
+    const rx = (a.y / innerHeight - 0.5) * 14;
+    el.style.display = a.visible ? '' : 'none';
+    el.style.transform = `translate(${a.x}px, ${a.y}px) translate(-50%, -50%) perspective(700px) rotateY(${ry}deg) rotateX(${rx}deg) scale(${sc})`;
     const bar = el.querySelector('.bar') as HTMLElement;
     if (p.untimed) bar.style.display = 'none';
     else {
@@ -207,6 +280,64 @@ function renderWords(e: RallyEngine) {
       wordEls.delete(id);
     }
   }
+  // Zones the block has closed are crossed out on their court while you spike.
+  if (e.offense === ME && e.taskKind(ME) === 'spike') {
+    const open = new Set(v.prompts.map((p) => p.target.split(':')[1]));
+    for (const z of CONFIG.zones) if (!open.has(z)) pv.push({ key: `x${z}`, color: 0xff3b3b, cross: zonePos(z, ME), state: 'idle' });
+  }
+  previews.set(pv, pnow);
+  return anchors;
+}
+
+/** What a word does, drawn in the scene. */
+function previewFor(p: PromptView, e: RallyEngine, color: number, state: Preview['state']): Preview | null {
+  const [kind, arg] = p.target.split(':');
+  const me = p.side;
+  const opp = other(me);
+  const key = String(p.id);
+  switch (kind) {
+    case 'serve': {
+      const to = arg === 'float' ? new THREE.Vector3(laneX('L', opp) * 0.6, 0.2, zSign(opp) * 6.8) : new THREE.Vector3(laneX('R', opp) * 0.6, 0.2, zSign(opp) * 5.2);
+      return { key, color, state, path: { from: scene.ball.position.clone(), to, apex: arg === 'float' ? 3.0 : 1.2 }, ring: to };
+    }
+    case 'set': {
+      const t = arg as SetType;
+      const from = setterPos(me).clone().setY(2.6);
+      if (t === 'dump') {
+        const to = zonePos('R1', me).setY(0.2);
+        return { key, color, state, path: { from, to, apex: 0.5 }, ring: to };
+      }
+      const lane = CONFIG.setLane[t];
+      const to = new THREE.Vector3(laneX(lane, me), 3.0, zSign(me) * 0.5);
+      const apex = { high: 4.2, fast: 1.2, back: 1.3, quick: 0.25, dump: 0 }[t];
+      return { key, color, state, path: { from, to, apex }, ring: new THREE.Vector3(laneX(lane, me) * (t === 'back' ? 1.05 : 1), 0, zSign(me) * 1.6) };
+    }
+    case 'lane':
+      return { key, color, state, column: new THREE.Vector3(laneX(arg as Lane, opp), 2.85, 0) };
+    case 'stack':
+      return e.block.lane ? { key, color, state, column: new THREE.Vector3(laneX(e.block.lane, opp), 2.85, 0) } : null;
+    case 'zone': {
+      const lane = e.set?.lane ?? 'L';
+      const from = new THREE.Vector3(laneX(lane, me), 3.1, zSign(me) * 0.35);
+      if (arg === 'hands') return { key, color, state, column: new THREE.Vector3(laneX(lane, me), 2.85, 0) };
+      const to = zonePos(arg, me).setY(0.15);
+      return { key, color, state, path: { from, to, apex: 0.05 }, ring: to };
+    }
+    case 'receive':
+      return { key, color, state, ring: new THREE.Vector3(laneX(arg as Lane, me) * 0.8, 0, zSign(me) * 6.5) };
+    case 'dig':
+      return { key, color, state, ring: zonePos(arg, opp) };
+  }
+  return null;
+}
+
+/** An S grade slams the finished word onto the screen as a brush stroke. */
+function slam(word: string) {
+  const el = document.createElement('div');
+  el.className = 'slam';
+  el.innerHTML = `<span>${word.toUpperCase()}</span>`;
+  wordsEl.appendChild(el);
+  popups.push({ el, until: performance.now() + 750 });
 }
 
 function popup(text: string, cls: string, at: { x: number; y: number }, ms = 900) {
@@ -236,6 +367,7 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
   switch (ev.t) {
     case 'rally':
       scene.reset(ev.server);
+      director.cut('calm', subj(ev.server, 'BR', () => courtMid(other(ev.server))), now);
       say(ev.server === ME ? 'YOUR SERVE' : 'BOT SERVES', CONFIG.timing.rallyStartDelayMs * e.pace + 400);
       break;
     case 'key':
@@ -246,12 +378,13 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
           void el.offsetWidth;
           el.classList.add('typo');
         }
-        if (lastShakeId !== ev.at) scene.shake(0.05);
+        if (lastShakeId !== ev.at) director.shake(0.06);
         lastShakeId = ev.at;
       }
       break;
     case 'grade': {
       if (ev.side !== ME || ev.kind === 'lane' || ev.kind === 'stack') break;
+      if (ev.grade === 'S' && !['flash', 'cover'].includes(ev.kind) && lastLockedWord) slam(lastLockedWord);
       const p = scene.project(new THREE.Vector3(0, 3, 4));
       popup(ev.grade === 'MISS' ? 'MISS' : ev.grade, `g-${ev.grade}`, { x: p.x, y: p.y * 0.55 }, 800);
       break;
@@ -262,19 +395,31 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       const dest = new THREE.Vector3(laneX(ev.target as Lane, recv) * 0.8, 0.9, zSign(recv) * 6.5);
       const win = CONFIG.receive.windowMs * e.pace * (ev.type === 'jump' ? CONFIG.receive.jumpWindowFactor : 1);
       scene.throwBall(dest, now, win * 0.85, ev.type === 'jump' ? 2.2 : 3.4);
-      scene.moveTo(recv, ev.target === 'L' ? 'BL' : 'BR', dest.clone().setY(0));
+      const rr: Role = ev.target === 'L' ? 'BL' : 'BR';
+      scene.moveTo(recv, rr, dest.clone().setY(0));
+      scene.squash(now);
+      fx.impact(scene.project(scene.ball.position), ev.type === 'jump', ev.grade);
+      hitStop(ev.grade === 'S' ? 110 : 50);
+      if (ev.type === 'jump') speedLines(0.7, 450, ev.side === 0 ? 1 : -1);
+      director.cut('receive', subj(recv, rr, ballPos), now);
       break;
     }
     case 'pass': {
       scene.throwBall(setterPos(ev.side).clone().setY(2.6), now, ev.via === 'free' ? 300 : 650, ev.grade === 'C' ? 1.2 : 2.4);
       for (const s of [0, 1] as Side[]) for (const r of ['BL', 'BR'] as Role[]) scene.moveTo(s, r, homePos(s, r));
       if (ev.via === 'cover') say(`${who(ev.side)} covered the block!`, 1000);
+      fx.impact(scene.project(scene.ball.position), false, ev.grade);
+      scene.squash(now);
+      director.cut(ev.side === ME ? 'set' : 'readSet', subj(ev.side, 'S', () => new THREE.Vector3(0, 2.2, zSign(other(ev.side)) * 0.8)), now);
       break;
     }
     case 'set': {
       const role: Role = ev.type === 'dump' ? 'S' : ev.lane === 'L' ? 'OH' : ev.lane === 'M' ? 'MB' : 'OPP';
       const hp = homePos(ev.side, role);
       const dest = new THREE.Vector3(laneX(ev.lane, ev.side), 3.0, zSign(ev.side) * 0.5);
+      fx.impact(scene.project(scene.ball.position), false, ev.grade);
+      scene.arms(ev.side, 'S', now);
+      if (ev.type !== 'dump') director.cut(ev.side === ME ? 'approach' : 'readApproach', subj(ev.side, role, () => (ev.side === ME ? ballPos() : courtMid(ME))), now);
       if (ev.type === 'dump') scene.jump(ev.side, 'S', now, 500);
       else {
         scene.throwBall(dest, now, ev.flightMs + 80, ev.type === 'high' ? 4.5 : ev.type === 'quick' ? 0.4 : 1.4);
@@ -304,6 +449,8 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
     case 'takeoff': {
       const role: Role = ev.lane === 'L' ? 'OH' : ev.lane === 'M' ? 'MB' : 'OPP';
       scene.jump(ev.side, role, now, 1600);
+      director.cut(ev.side === ME ? 'spikeAttack' : 'spikeDefend', subj(ev.side, role, () => courtMid(other(ev.side))), now);
+      hitStop(0, 520, 0.45); // hang at the peak
       break;
     }
     case 'overdriveOffer':
@@ -313,6 +460,12 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       const contact = new THREE.Vector3(laneX(e.set?.lane ?? 'R', ev.side), 3.1, zSign(ev.side) * 0.35);
       scene.throwBall(contact, now, 90, 0);
       lastSpikeZone = ev.zone;
+      scene.squash(now);
+      director.whip(now);
+      fx.impact(scene.project(contact), true, ev.tip ? 'C' : ev.grade);
+      hitStop(ev.grade === 'S' ? 150 : ev.grade === 'A' ? 90 : 40);
+      if (!ev.tip) speedLines(ev.overdrive ? 1 : 0.6, 380, ev.side === 0 ? -1 : 1);
+      if (ev.overdrive) director.shake(0.25);
       if (ev.overdrive) say('OVERDRIVE!', 700);
       break;
     }
@@ -323,15 +476,22 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       lastBlock = `${ev.row === 'wrong' ? 'wrong lane' : `level ${ev.row}`} → ${ev.outcome}  (${ev.odds.map((x) => Math.round(x)).join(' / ')})`;
       if (ev.outcome === 'stuff') {
         scene.throwBall(new THREE.Vector3(laneX(a, off), 0.2, zSign(off) * 1.5), now, 350, 0.6);
-        scene.shake(0.25);
+        director.shake(0.3);
+        fx.impact(scene.project(scene.wallAnchor()), true, 'S');
         say('STUFF BLOCK', 900);
       } else if (ev.outcome === 'tooled') {
         scene.throwBall(new THREE.Vector3(laneX(a, off) * 2.4, 0.3, zSign(def) * 6), now, 600, 1.5);
         say('Tooled off the block', 900);
+        fx.impact(scene.project(scene.wallAnchor()), true, 'A');
       } else if (ev.outcome === 'soft') {
         say('Soft touch', 700);
-        ballToDig(e, 'soft', now);
-      } else ballToDig(e, 'through', now);
+        fx.impact(scene.project(scene.wallAnchor()), false, 'B');
+        const r = ballToDig(e, 'soft', now);
+        director.cut('dig', subj(def, r, ballPos), now);
+      } else {
+        const r = ballToDig(e, 'through', now);
+        director.cut('dig', subj(def, r, ballPos), now);
+      }
       break;
     }
     case 'point': {
@@ -339,6 +499,16 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       say(`${ev.winner === ME ? 'POINT YOU' : 'POINT BOT'} · ${reason}`, CONFIG.timing.pointPauseMs);
       const land = scene.ball.position.clone().setY(0.16);
       scene.throwBall(land, now, 250, 0);
+      const cutoff = pnow - 1400;
+      const frames = history.filter((h) => h.t >= cutoff).map((h) => h.s);
+      if (frames.length > 10) {
+        setTimeout(() => {
+          if (!engine || engine.phase === 'matchOver') return;
+          replay = { start: performance.now(), frames, final: scene.snapshot(), land: land.clone() };
+          appEl.classList.add('replay');
+          director.cut('replay', () => ({ S: replay ? replay.land.clone().setY(1) : land, f: new THREE.Vector3(1, 0, 0), N: land }), pnow);
+        }, 350);
+      }
       break;
     }
     case 'setOver':
@@ -347,11 +517,14 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
     case 'matchOver':
       setTimeout(() => showMenu(ev.winner === ME ? 'You win' : 'Bot wins', `Sets ${e.sets[0]}-${e.sets[1]} · Enter to play again`), 1500);
       break;
+    case 'prompts':
+      if (ev.kind === 'serve') director.cut(ev.side === ME ? 'serveMine' : 'serve', subj(ev.side, 'BR', () => courtMid(other(ev.side))), now);
+      break;
   }
 }
 
 /** Send the ball to the dig zone (mirrors the engine: a hit off the hands lands in the hitter's column). */
-function ballToDig(e: RallyEngine, outcome: 'soft' | 'through', now: number) {
+function ballToDig(e: RallyEngine, outcome: 'soft' | 'through', now: number): Role {
   const off = e.offense!;
   const def = other(off);
   const lane = e.set?.lane ?? 'R';
@@ -361,7 +534,9 @@ function ballToDig(e: RallyEngine, outcome: 'soft' | 'through', now: number) {
   scene.throwBall(dest, now, outcome === 'soft' ? dig * 0.9 : dig * 0.6, outcome === 'soft' ? 2.2 : 0.3);
   const deep = Math.abs(dest.z) > 4;
   const leftish = dest.x * (def === 0 ? 1 : -1) < 0;
-  scene.moveTo(def, deep ? (leftish ? 'BL' : 'BR') : leftish ? 'OH' : 'OPP', dest.clone().setY(0));
+  const role: Role = deep ? (leftish ? 'BL' : 'BR') : leftish ? 'OH' : 'OPP';
+  scene.moveTo(def, role, dest.clone().setY(0));
+  return role;
 }
 
 // ------------------------------------------------------------------ what each word does (learning aid; Tab hides it)
@@ -463,15 +638,35 @@ function renderHud(e: RallyEngine) {
 function frame(t: number) {
   const dt = Math.min(0.05, (t - lastFrame) / 1000);
   lastFrame = t;
+  const real = performance.now();
+  let anchors: THREE.Vector3[] = [];
   if (engine && !paused) {
     clock += dt * 1000;
+    const pdt = dt * timeScale(real);
+    pnow += pdt * 1000;
     bot!.update(clock);
     engine.update(clock);
-    for (const ev of engine.drainEvents()) onEvent(ev, engine, clock);
-    renderWords(engine);
+    for (const ev of engine.drainEvents()) onEvent(ev, engine, pnow);
+    if (replay) {
+      const k = (real - replay.start) / REPLAY_MS;
+      if (k >= 1) {
+        scene.restore(replay.final);
+        replay = null;
+        appEl.classList.remove('replay');
+        director.cut('calm', subj(engine.server, 'BR', () => courtMid(1)), pnow);
+      } else scene.restore(replay.frames[Math.min(replay.frames.length - 1, Math.floor(k * replay.frames.length))]);
+    } else {
+      scene.update(pnow, pdt);
+      history.push({ t: pnow, s: scene.snapshot() });
+      while (history.length && history[0].t < pnow - 2500) history.shift();
+    }
+    anchors = renderWords(engine);
     renderHud(engine);
   }
-  scene.render(clock, paused ? 0 : dt);
+  if (real > speedUntil) fx.setSpeed(0);
+  director.update(pnow, paused ? 0 : dt, anchors);
+  scene.render();
+  fx.draw(paused ? 0 : dt);
   for (let i = popups.length - 1; i >= 0; i--) {
     if (performance.now() > popups[i].until) {
       popups[i].el.remove();

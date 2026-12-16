@@ -39,3 +39,15 @@ About 66 rallies and 35 minutes per match, 3.2 attacks per rally. Points: kills 
 - Matches run long. Shorter dig windows or a lower `pointsPerSet` for tests will help.
 - Tooled is a big share of points because it is a flat 10% on every attack that reaches the net.
 - Aces are rare; jump serves may want a shorter `jumpWindowFactor`.
+
+## Feel (milestone 2, in `packages/client/src`)
+
+| What | Where | Default |
+| --- | --- | --- |
+| Character frame rate | `scene.ts` `CHAR_FPS` | 12 |
+| Hit-stop at spike | `main.ts` `hitStop` on `spike` | S 150 ms, A 90, else 40; then 260 ms slow-mo from 0.35x |
+| Hang at the peak | `main.ts` on `takeoff` | 520 ms easing from 0.45x |
+| Camera spring | `director.ts` `update` | position k 70 c 11.5, look k 90 c 13 (slight overshoot); whip k 520 |
+| Word safe frame | `director.ts` `fit` | |x| < 0.82, -0.78 < y < 0.62 in NDC, words at least 0.2 x 0.12 apart |
+| Bloom | `scene.ts` | 0.3 base, up to 0.85 looking up, threshold 0.92 |
+| Replay length | `main.ts` `REPLAY_MS` | 1000 |

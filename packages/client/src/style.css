@@ -86,3 +86,23 @@ details li { margin: 4px 0; }
 body.no-labels .word .tag { display: none; }
 .caption { position: absolute; top: 108px; left: 50%; transform: translateX(-50%); font: 700 17px/1.2 ui-sans-serif, system-ui; padding: 8px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #cfd8d3; white-space: nowrap; }
 .caption.mine { color: #111; background: #ffb43a; box-shadow: 0 0 20px rgba(255, 160, 60, 0.5); }
+
+/* Milestone 2: effects layer, inverted flash, replay letterbox, brush slam */
+#fx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#app.invert #scene, #app.invert #fx { filter: invert(1) contrast(1.2); }
+#letterbox { position: absolute; inset: 0; pointer-events: none; display: none; }
+#app.replay #letterbox { display: block; }
+#letterbox i { position: absolute; left: 0; right: 0; height: 11vh; background: #000; }
+#letterbox i:first-child { top: 0; }
+#letterbox i:last-child { bottom: 0; }
+#letterbox span { position: absolute; top: 13vh; right: 4vw; font: 900 italic 28px/1 ui-sans-serif, system-ui; letter-spacing: 0.2em; color: #ffd23a; text-shadow: 0 3px 0 #000; }
+#app.replay #words, #app.replay .caption, #app.replay .foot { visibility: hidden; }
+.word { transform-origin: 50% 50%; }
+.slam { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) rotate(-7deg); pointer-events: none; animation: slam 0.75s cubic-bezier(0.2, 1.6, 0.4, 1) forwards; }
+.slam span { display: block; font: 900 italic clamp(60px, 11vw, 150px)/1 ui-sans-serif, system-ui; letter-spacing: 0.02em; color: #fff; -webkit-text-stroke: 4px #0b0b0b; paint-order: stroke fill; padding: 8px 60px 14px; background: linear-gradient(100deg, transparent 2%, #ff6a10 6%, #ff8a2a 50%, #ff6a10 92%, transparent 97%); clip-path: polygon(1% 18%, 9% 6%, 30% 10%, 52% 2%, 76% 9%, 99% 4%, 96% 38%, 100% 70%, 92% 96%, 64% 90%, 41% 98%, 18% 91%, 3% 97%, 6% 62%); text-shadow: 0 6px 0 rgba(0, 0, 0, 0.5); }
+@keyframes slam { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-7deg) scale(2.4); } 18% { opacity: 1; transform: translate(-50%, -50%) rotate(-7deg) scale(0.94); } 30% { transform: translate(-50%, -50%) rotate(-7deg) scale(1.03); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) rotate(-7deg) scale(1); } }
+
+/* Each word wears its option colour, matching its path and ring in the scene */
+.word .letters { border-color: var(--opt, rgba(255, 255, 255, 0.25)); box-shadow: inset 0 -3px 0 var(--opt, transparent); }
+.word.locked .letters { border-color: var(--opt, #ffb43a); box-shadow: 0 0 16px var(--opt, #ffb43a), inset 0 -3px 0 var(--opt, transparent); }
+.word .tag { color: var(--opt, #cfe); }
