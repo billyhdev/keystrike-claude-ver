@@ -65,3 +65,4 @@ About 66 rallies and 35 minutes per match, 3.2 attacks per rally. Points: kills 
 | Floor / court colour | `scene.ts` | `0xb0621f` / `0xe0952f`, clearcoat |
 | Ceiling lamps | `scene.ts` | 6 rows × 26, radius 0.08, brightness ×3.2 |
 | Crowd | `scene.ts` `addCrowd` | 700, seven dim mixed tones |
+| Your set view | `director.ts` `SET_VIEW` | fixed per pass grade (S/A close, B mid, C wide), hard cut, never re-aimed |

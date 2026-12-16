@@ -416,7 +416,8 @@ function onEvent(ev: EngineEvent, e: RallyEngine, now: number) {
       if (ev.via === 'cover') say(`${who(ev.side)} covered the block!`, 1000);
       fx.impact(scene.project(scene.ball.position), false, ev.grade);
       scene.squash(now);
-      director.cut(ev.side === ME ? 'set' : 'readSet', subj(ev.side, 'S', () => new THREE.Vector3(0, 2.2, zSign(other(ev.side)) * 0.8)), now);
+      const setSubj = subj(ev.side, 'S', () => new THREE.Vector3(0, 2.2, zSign(other(ev.side)) * 0.8));
+      director.cut(ev.side === ME ? 'set' : 'readSet', () => ({ ...setSubj(), grade: ev.grade }), now);
       break;
     }
     case 'set': {

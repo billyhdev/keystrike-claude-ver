@@ -13,6 +13,7 @@ export interface Subject {
   S: THREE.Vector3; // the player (or point) the shot is about, at body height
   f: THREE.Vector3; // the way that player faces, flat
   N: THREE.Vector3; // where the play goes next
+  grade?: string; // pass grade, for shots that frame by it
 }
 
 export interface Pose {
@@ -106,6 +107,25 @@ const sweep: Path = ({ S, f, N }, t) => {
   return P(start.lerp(end, k), S.clone().setY(2.4).lerp(N, 0.3 * k), 22, 70);
 };
 
+/**
+ * Your set: one fixed, level view per pass grade, from behind your own court on the camera
+ * sideline, so every set option (lanes, arcs, landing rings, their blockers) reads the same way
+ * every time. A better pass gets a slightly closer view; a scrappy pass pulls wider.
+ */
+export const SET_VIEW: Record<string, { back: number; side: number; y: number; fov: number }> = {
+  S: { back: 9.2, side: 2.0, y: 4.3, fov: 52 },
+  A: { back: 9.6, side: 2.0, y: 4.5, fov: 52 },
+  B: { back: 10.4, side: 2.2, y: 4.9, fov: 54 },
+  C: { back: 11.4, side: 2.4, y: 5.4, fov: 56 },
+};
+const setView: Path = ({ S, grade }) => {
+  const zs = Math.sign(S.z || 1);
+  const v = SET_VIEW[grade ?? 'B'] ?? SET_VIEW.B;
+  return P(new THREE.Vector3(v.side, v.y, zs * v.back), new THREE.Vector3(0, 2.3, zs * 1.2), 0, v.fov);
+};
+/** Shots the word-fitting may pull back but never re-aim, so the angle stays put. */
+const LOCKED = new Set<Path>([setView]);
+
 /** From low behind your blockers, looking up at the hitter. */
 const lowBlock: Path = ({ S }) => {
   const dir = new THREE.Vector3(0, 0, -Math.sign(S.z || 1)); // across the net, toward the defending court
@@ -122,8 +142,8 @@ export const SHOTS: Record<string, Record<string, Path>> = {
   calm: { calm },
   serve: { overShoulder, wide, lowFront, track },
   receive: { wide, track, ballPov, lowFront },
-  set: { sweep, wide, orbit, underNet },
-  approach: { wide, crane, track, underNet },
+  set: { setView },
+  approach: { wide, sweep, crane, track, underNet },
   spikeAttack: { wide, hitterPov, underNet, lowFront },
   spikeDefend: { lowBlock, overBlock, underNet, wide },
   // While you read their setter and hitter: shots from your own side of the net.
@@ -156,7 +176,7 @@ class Spring {
   v = new THREE.Vector3();
   constructor(public x: THREE.Vector3) {}
   step(target: THREE.Vector3, dt: number, k: number, c: number) {
-    // Under-damped: overshoots slightly and settles.
+    // Damping is chosen per call (critically damped in normal use).
     const a = target.clone().sub(this.x).multiplyScalar(k).addScaledVector(this.v, -c);
     this.v.addScaledVector(a, dt);
     this.x.addScaledVector(this.v, dt);
@@ -184,6 +204,7 @@ export class Director {
   private shotStart = 0;
   private pos: Spring;
   private look: Spring;
+  private snapPending = false; // locked shots cut straight to their pose
   private roll = 0;
   private fov = 50;
   private whipUntil = 0;
@@ -206,6 +227,7 @@ export class Director {
     this.key = key;
     const name = this.variety ? this.deck.pick(key) : Object.keys(SHOTS[key])[0];
     this.path = SHOTS[key][name];
+    this.snapPending = LOCKED.has(this.path);
     this.subject = subject;
     this.shotStart = now;
   }
@@ -229,14 +251,21 @@ export class Director {
     want = { ...want, pos: clampArena(want.pos.clone()) };
     this.lastFallback = false;
     if (anchors.length) {
-      const fitted = this.fit(want, anchors);
+      const fitted = this.fit(want, anchors, LOCKED.has(this.path));
       if (fitted) want = fitted;
       else {
         want = tactical;
         this.lastFallback = true;
       }
     }
-    if (now < this.whipUntil) {
+    if (this.snapPending) {
+      // Hard cut: land on the exact pose at once, so it is the same view every time.
+      this.pos.x.copy(want.pos); this.pos.v.set(0, 0, 0);
+      this.look.x.copy(want.look); this.look.v.set(0, 0, 0);
+      this.roll = want.roll * this.tiltScale;
+      this.fov = want.fov;
+      if (anchors.length) this.snapPending = false; // hold the cut until the words exist to fit
+    } else if (now < this.whipUntil) {
       want = { ...want, look: this.scene.ball.position.clone() };
       this.look.step(want.look, dt, 220, 29.7);
       this.pos.step(want.pos, dt, 60, 15.5);
@@ -263,7 +292,7 @@ export class Director {
   }
 
   /** Pull the camera back along its view line until every anchor sits inside the safe frame. */
-  private fit(p: Pose, anchors: THREE.Vector3[]): Pose | null {
+  private fit(p: Pose, anchors: THREE.Vector3[], locked = false): Pose | null {
     const cam = this.probe;
     cam.aspect = innerWidth / innerHeight;
     cam.fov = p.fov;
@@ -272,7 +301,7 @@ export class Director {
     cam.updateProjectionMatrix();
     // Aim between the shot's subject and the words, then pull back until they all fit.
     const centroid = anchors.reduce((a, v) => a.add(v), new THREE.Vector3()).divideScalar(anchors.length);
-    const look = p.look.clone().lerp(centroid, 0.45);
+    const look = locked ? p.look.clone() : p.look.clone().lerp(centroid, 0.45);
     const back = p.pos.clone().sub(look).normalize();
     for (let i = 0; i < 9; i++) {
       const pos = clampArena(p.pos.clone().addScaledVector(back, i * 1.3).add(new THREE.Vector3(0, i * 0.45, 0)));
